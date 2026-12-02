@@ -1,0 +1,249 @@
+[
+  {
+    "id": "c01",
+    "client_id": "client-a",
+    "scenario": "first provider hits",
+    "full_name": "Diane Grant",
+    "company_name": "Acme Studio",
+    "company_domain": "acmestudio.example",
+    "linkedin_url": "https://www.linkedin.com/in/sample-c01",
+    "work_email": "",
+    "email_status": "",
+    "tier": "A",
+    "positions": []
+  },
+  {
+    "id": "c02",
+    "client_id": "client-a",
+    "scenario": "second provider hits",
+    "full_name": "Christopher Hardin",
+    "company_name": "Northwind Media",
+    "company_domain": "northwindmedia.example",
+    "linkedin_url": "https://www.linkedin.com/in/sample-c02",
+    "work_email": "",
+    "email_status": "",
+    "tier": "B",
+    "positions": []
+  },
+  {
+    "id": "c03",
+    "client_id": "client-a",
+    "scenario": "only the per-call provider hits",
+    "full_name": "Patrick Cooper",
+    "company_name": "Tidewater Labs",
+    "company_domain": "",
+    "linkedin_url": "https://www.linkedin.com/in/sample-c03",
+    "work_email": "",
+    "email_status": "",
+    "tier": "B",
+    "positions": []
+  },
+  {
+    "id": "c04",
+    "client_id": "client-a",
+    "scenario": "provider returns a former employer's address as verified",
+    "full_name": "Alisha Bradford",
+    "company_name": "Bluepeak Foods",
+    "company_domain": "bluepeakfoods.example",
+    "linkedin_url": "https://www.linkedin.com/in/sample-c04",
+    "work_email": "",
+    "email_status": "",
+    "tier": "A",
+    "positions": [
+      {
+        "company": "Northwind Media",
+        "ended": true
+      }
+    ]
+  },
+  {
+    "id": "c05",
+    "client_id": "client-a",
+    "scenario": "role mailbox rejected",
+    "full_name": "Melanie Hampton",
+    "company_name": "Lumen Atelier",
+    "company_domain": "lumenatelier.example",
+    "linkedin_url": "https://www.linkedin.com/in/sample-c05",
+    "work_email": "",
+    "email_status": "",
+    "tier": "B",
+    "positions": []
+  },
+  {
+    "id": "c06",
+    "client_id": "client-a",
+    "scenario": "stored company domain is a URL shortener",
+    "full_name": "William Doyle",
+    "company_name": "Orchard Pictures",
+    "company_domain": "bit.ly",
+    "linkedin_url": "https://www.linkedin.com/in/sample-c06",
+    "work_email": "",
+    "email_status": "",
+    "tier": "B",
+    "positions": []
+  },
+  {
+    "id": "c07",
+    "client_id": "client-a",
+    "scenario": "two-letter domain backed by initials",
+    "full_name": "Connie Willis",
+    "company_name": "Whitfield & Kerr",
+    "company_domain": "wk.example",
+    "linkedin_url": "https://www.linkedin.com/in/sample-c07",
+    "work_email": "",
+    "email_status": "",
+    "tier": "A",
+    "positions": []
+  },
+  {
+    "id": "c08",
+    "client_id": "client-a",
+    "scenario": "stale address, new one found",
+    "full_name": "Bradley George",
+    "company_name": "Hollis Group",
+    "company_domain": "",
+    "linkedin_url": "https://www.linkedin.com/in/sample-c08",
+    "work_email": "bradley.george@wk.example",
+    "email_status": "verified",
+    "tier": "B",
+    "positions": [
+      {
+        "company": "Whitfield & Kerr",
+        "ended": true
+      },
+      {
+        "company": "Hollis Group",
+        "ended": false
+      }
+    ]
+  },
+  {
+    "id": "c09",
+    "client_id": "client-a",
+    "scenario": "stale address, nothing current found",
+    "full_name": "Elizabeth Edwards",
+    "company_name": "Brightline Health",
+    "company_domain": "",
+    "linkedin_url": "https://www.linkedin.com/in/sample-c09",
+    "work_email": "elizabeth.edwards@acmestudio.example",
+    "email_status": "verified",
+    "tier": "B",
+    "positions": [
+      {
+        "company": "Acme Studio",
+        "ended": true
+      }
+    ]
+  },
+  {
+    "id": "c10",
+    "client_id": "client-a",
+    "scenario": "every provider misses",
+    "full_name": "Laura Thompson",
+    "company_name": "Copperleaf Retail",
+    "company_domain": "copperleafretail.example",
+    "linkedin_url": "https://www.linkedin.com/in/sample-c10",
+    "work_email": "",
+    "email_status": "",
+    "tier": "A",
+    "positions": []
+  },
+  {
+    "id": "c11",
+    "client_id": "client-a",
+    "scenario": "nothing new, stored address on own company domain",
+    "full_name": "Christina Shaffer",
+    "company_name": "Lumen Atelier",
+    "company_domain": "lumenatelier.example",
+    "linkedin_url": "https://www.linkedin.com/in/sample-c11",
+    "work_email": "christina.shaffer@lumenatelier.example",
+    "email_status": "verified",
+    "tier": "C",
+    "positions": []
+  },
+  {
+    "id": "c12",
+    "client_id": "client-a",
+    "scenario": "operator-vouched address re-checked, nothing better",
+    "full_name": "Diana Stewart",
+    "company_name": "Tidewater Labs",
+    "company_domain": "",
+    "linkedin_url": "https://www.linkedin.com/in/sample-c12",
+    "work_email": "diana.stewart@northwindmedia.example",
+    "email_status": "verified (manual)",
+    "tier": "B",
+    "positions": []
+  },
+  {
+    "id": "c13",
+    "client_id": "client-b",
+    "scenario": "a provider is down",
+    "full_name": "Ronald Villarreal",
+    "company_name": "Orchard Pictures",
+    "company_domain": "orchardpictures.example",
+    "linkedin_url": "https://www.linkedin.com/in/sample-c13",
+    "work_email": "",
+    "email_status": "",
+    "tier": "B",
+    "positions": []
+  },
+  {
+    "id": "c14",
+    "client_id": "client-b",
+    "scenario": "do-not-contact contact, nothing found",
+    "full_name": "Marissa Mckee",
+    "company_name": "Acme Studio",
+    "company_domain": "acmestudio.example",
+    "linkedin_url": "https://www.linkedin.com/in/sample-c14",
+    "work_email": "",
+    "email_status": "",
+    "tier": "E",
+    "positions": [],
+    "do_not_contact": true
+  },
+  {
+    "id": "c15",
+    "client_id": "client-b",
+    "scenario": "free-mail address rejected",
+    "full_name": "Andrea Jimenez",
+    "company_name": "Bluepeak Foods",
+    "company_domain": "bluepeakfoods.example",
+    "linkedin_url": "https://www.linkedin.com/in/sample-c15",
+    "work_email": "",
+    "email_status": "",
+    "tier": "B",
+    "positions": []
+  },
+  {
+    "id": "c16",
+    "client_id": "client-b",
+    "scenario": "former-employer domain, but same corporate group",
+    "full_name": "Julie Davis",
+    "company_name": "Copperleaf Retail",
+    "company_domain": "",
+    "linkedin_url": "https://www.linkedin.com/in/sample-c16",
+    "work_email": "julie.davis@harborfinch.example",
+    "email_status": "verified",
+    "tier": "B",
+    "positions": [
+      {
+        "company": "Harbor & Finch",
+        "ended": true
+      }
+    ]
+  },
+  {
+    "id": "c17",
+    "client_id": "client-b",
+    "scenario": "unreachable contact recovered",
+    "full_name": "Jeremy Hernandez",
+    "company_name": "Northwind Media",
+    "company_domain": "northwindmedia.example",
+    "linkedin_url": "https://www.linkedin.com/in/sample-c17",
+    "work_email": "",
+    "email_status": "not_found",
+    "tier": "D",
+    "positions": [],
+    "intended_tier": "C"
+  }
+]

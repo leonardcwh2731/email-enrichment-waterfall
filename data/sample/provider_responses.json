@@ -1,0 +1,60 @@
+{
+  "reverse_contact": {
+    "c01": {
+      "email": "diane.grant@acmestudio.example"
+    },
+    "c04": {
+      "email": "alisha.bradford@northwindmedia.example",
+      "says_verified": true
+    },
+    "c05": {
+      "email": "info@lumenatelier.example"
+    },
+    "c06": {
+      "email": "william.doyle@orchardpictures.example"
+    },
+    "c07": {
+      "email": "conniew@wk.example"
+    },
+    "c08": {
+      "email": "bradley.george@wk.example",
+      "says_verified": true
+    },
+    "c09": {
+      "email": "elizabeth.edwards@acmestudio.example"
+    },
+    "c15": {
+      "email": "andrea.jimenez@gmail.com"
+    },
+    "c17": {
+      "email": "jeremy.hernandez@northwindmedia.example"
+    }
+  },
+  "hunter": {
+    "c02": {
+      "email": "christopher.hardin@northwindmedia.example"
+    },
+    "c04": {
+      "email": "alisha.bradford@bluepeakfoods.example"
+    },
+    "c05": {
+      "email": "melanie.hampton@lumenatelier.example"
+    },
+    "c08": {
+      "email": "bradley.george@hollisgroup.example"
+    },
+    "c13": {
+      "email": "",
+      "outage": true,
+      "reason": "http_503"
+    },
+    "c15": {
+      "email": "andrea.jimenez@bluepeakfoods.example"
+    }
+  },
+  "prospeo_anyapi": {
+    "c03": {
+      "email": "patrick.cooper@tidewaterlabs.example"
+    }
+  }
+}
