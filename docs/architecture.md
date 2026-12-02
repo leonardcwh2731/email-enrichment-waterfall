@@ -1,7 +1,7 @@
 # Architecture
 
 ```mermaid
-%%{init: {"flowchart": {"htmlLabels": false}}}%%
+%%{init: {"htmlLabels": false, "flowchart": {"htmlLabels": false}}}%%
 flowchart TD
     A["A contact"] --> M{"Address at<br/>an old job?"}
     M -->|"yes"| S["Refuse the<br/>old domain"]

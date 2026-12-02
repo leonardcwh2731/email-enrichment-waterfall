@@ -31,7 +31,7 @@ honest label, not a guess.
 ## How it works
 
 ```mermaid
-%%{init: {"flowchart": {"htmlLabels": false}}}%%
+%%{init: {"htmlLabels": false, "flowchart": {"htmlLabels": false}}}%%
 flowchart LR
     C["A contact"] --> M{"Address at<br/>an old job?"}
     M -->|"yes"| S["Refuse the<br/>old domain"] --> D
