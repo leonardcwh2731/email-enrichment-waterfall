@@ -34,6 +34,9 @@
     "c02": {
       "email": "christopher.hardin@northwindmedia.example"
     },
+    "c03": {
+      "email": "patrick.cooper@tidewaterlabs.example"
+    },
     "c04": {
       "email": "alisha.bradford@bluepeakfoods.example"
     },
@@ -50,11 +53,6 @@
     },
     "c15": {
       "email": "andrea.jimenez@bluepeakfoods.example"
-    }
-  },
-  "prospeo_anyapi": {
-    "c03": {
-      "email": "patrick.cooper@tidewaterlabs.example"
     }
   }
 }

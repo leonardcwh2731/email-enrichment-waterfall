@@ -35,7 +35,7 @@ def test_stage_scope_restores_outer_stage_and_splits_rows():
 
 
 def test_miss_is_metered_free_for_free_on_miss_but_billed_for_per_call(make_wf, contact):
-    wf, _, meter = make_wf(contact)  # every provider misses
+    wf, _, meter = make_wf(contact, names=("prospeo_anyapi", "hunter", "reverse_contact"))
     wf.enrich("x1")
     b = meter.breakdown()
     assert b["reverse_contact"] == {"calls": 1, "billed": 0}
@@ -44,7 +44,8 @@ def test_miss_is_metered_free_for_free_on_miss_but_billed_for_per_call(make_wf, 
 
 
 def test_outage_is_still_counted_as_an_issued_call(make_wf, contact):
-    wf, _, meter = make_wf(contact, {"prospeo_anyapi": {"outage": True}})
+    wf, _, meter = make_wf(contact, {"prospeo_anyapi": {"outage": True}},
+                           names=("prospeo_anyapi", "hunter", "reverse_contact"))
     wf.enrich("x1")
     b = meter.breakdown(client="client-a")
     assert b["prospeo_anyapi"] == {"calls": 1, "billed": 1}

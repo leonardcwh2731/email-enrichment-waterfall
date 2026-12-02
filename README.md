@@ -13,15 +13,18 @@ honest label, not a guess.
 
 ## What this does
 
-- **Asks providers in billing order:** free-on-a-miss tools first, the per-call tool last
-  (Reverse Contact, then Hunter, then Prospeo via AnyAPI), all through one Monid gateway key.
+- **Asks providers in billing order:** Reverse Contact, then Hunter, both charged only when they
+  find an address, all through one Monid gateway key. A third, per-call finder (Prospeo via
+  AnyAPI) is available as an optional adapter but is not in the production order: it rescued
+  no contact the first two had missed.
 - **Checks every candidate** with shared guards (names the person, belongs to the current
   company, no free-mail, no URL shorteners, no role mailboxes), then an independent
   deliverability verifier (BounceBan). The first deliverable address wins.
 - **Detects stale addresses** at an employer the person has left, and re-runs the waterfall
   refusing the old domain.
 - **Labels failures honestly:** unreachable contacts move to tier D with their previous tier
-  saved for recovery; a bounced send does the same; an outage changes nothing.
+  saved for recovery; a stored address the verifier says bounces does the same, even on the
+  person's own company domain; a bounced send does the same; an outage changes nothing.
 - **Meters every call** per client, day and stage, counted when issued, and records a
   step-by-step attempt trace on each result.
 
@@ -32,14 +35,18 @@ flowchart LR
     C[Contact] --> M{Stale address?}
     M -->|"yes: refuse old<br/>domain"| D
     M -->|no| D["Domain of CURRENT<br/>company<br/>stored, work email,<br/>or Serper search"]
-    D --> P1[Reverse Contact<br/>free on miss] --> P2[Hunter<br/>free on miss] --> P3[Prospeo via AnyAPI<br/>billed per call]
-    P1 & P2 & P3 -->|candidate| G{Guards}
+    D --> P1[Reverse Contact<br/>free on miss] --> P2[Hunter<br/>free on miss]
+    P1 & P2 -->|candidate| G{Guards}
     G -->|pass| V{BounceBan<br/>billed per call}
     V -->|good| OK[Write address,<br/>rotate older ones]
     V -->|bad / risky| NEXT[next provider]
-    P3 -->|nothing verified| F{Fallback}
+    P2 -->|nothing verified| F{Fallback}
     F --> E["outage: write<br/>nothing"]
-    F --> K["vouched /<br/>own-domain: keep"]
+    F --> K["vouched: keep"]
+    F --> SV{"own-domain<br/>address:<br/>BounceBan"}
+    SV -->|good| OK
+    SV -->|"risky /<br/>outage"| K
+    SV -->|bad| U
     F --> U["tier D, previous<br/>tier saved"]
 ```
 
@@ -48,23 +55,26 @@ flowchart LR
 2. **Domain.** The stored company domain if it agrees with the company name, else the work-email
    domain, else a Serper (Google) search on the company name. A two-letter domain counts only
    if it is the company's initials.
-3. **Providers.** Sorted by billing model. All four tools (three finders plus the verifier) are
-   called through the Monid gateway with one key. Each returns a candidate, a miss or an outage.
+3. **Providers.** Reverse Contact, then Hunter, sorted by billing model (an optional per-call
+   finder would sort last). Finders and verifier are all called through the Monid gateway with
+   one key. Each returns a candidate, a miss or an outage.
 4. **Guards, then verifier.** A provider saying "verified" is logged and ignored. Only
-   BounceBan's "good" wins; it was chosen because it resolves catch-all domains.
+   BounceBan's "good" wins; it was chosen because it resolves catch-all domains. An empty
+   verdict is retried once before it counts as an outage.
 5. **Fallback.** If any tool was unreachable, nothing is written and the status is "error",
-   never a demotion. Otherwise: do-not-contact wins; an operator-vouched address or an address on the
-   person's own company domain is kept; everything else goes to tier D with its previous tier
-   saved, and a later verified address restores it.
+   never a demotion. Otherwise: do-not-contact wins; an operator-vouched address is kept; an
+   address on the person's own company domain is checked by BounceBan ("good" = verified, "bad"
+   = unreachable, inconclusive = kept as vouched); everything else goes to tier D with its
+   previous tier saved, and a later verified address restores it.
 
 More detail: [docs/architecture.md](docs/architecture.md).
 
 ## Results in production
 
 This runs for every contact during onboarding, nightly for contacts whose job changed, before
-each digest send, and from an "Enrich email" button inside the CRM. In practice the
-free-on-a-miss providers answer most contacts, so the per-call provider mostly runs for the hard
-cases. The stale-address check and the company-domain guard exist because both failures were
+each digest send, and from an "Enrich email" button inside the CRM. In practice the first
+provider answers most contacts; the per-call finder was dropped after it rescued none of the
+contacts the free-on-a-miss providers had missed. The stale-address check and the company-domain guard exist because both failures were
 seen in production: a provider-verified address at a former employer, and a stored company
 domain left over from a previous job. No production figures are published here.
 
@@ -78,13 +88,13 @@ Sample output (synthetic data, mock adapters; no prices, only issued and billed 
 
 ```
 Mock adapters (no keys, no network). Order: free on a miss first, per-call last:
-  reverse_contact [free_on_miss] -> hunter [free_on_miss] -> prospeo_anyapi [per_call] | verifier: bounceban [per_call] | domain bootstrap: serper
+  reverse_contact [free_on_miss] -> hunter [free_on_miss] | verifier: bounceban [per_call] | domain bootstrap: serper
 
 id   scenario                                                 tier  result     detail
 --------------------------------------------------------------------------------------------------------------
 c01  first provider hits                                      A     verified   via reverse_contact
 c02  second provider hits                                     B     verified   via hunter
-c03  domain via Serper; only per-call provider hits           B     verified   via prospeo_anyapi
+c03  domain via Serper; Hunter hits on it                     B     verified   via hunter
 c04  provider returns a former employer's address as verified A     verified   via hunter
 c05  role mailbox rejected                                    B     verified   via hunter
 c06  stored company domain is a URL shortener                 B     verified   via reverse_contact
@@ -92,13 +102,14 @@ c07  two-letter domain backed by initials                     A     verified   v
 c08  stale address, new one found                             B     verified   via hunter
 c09  stale address, nothing current found                     B>D   not_found  unreachable, saved tier B
 c10  every provider misses                                    A>D   not_found  unreachable, saved tier A
-c11  nothing new, stored address on own company domain        C     not_found  kept: stored address is on own company domain
+c11  nothing new, stored own-domain address inconclusive      C     not_found  kept: stored address is on own company domain (verifier inconclusive)
 c12  operator-vouched address re-checked, nothing better      B     verified   no newer address; operator-vouched one kept
 c13  a provider is down                                       B     error      nothing written
 c14  do-not-contact contact, nothing found                    E     not_found  do-not-contact wins over unreachable
 c15  free-mail address rejected                               B     verified   via hunter
 c16  former-employer domain, but same corporate group         B     skipped    address not stale
 c17  unreachable contact recovered                            D>C   verified   via reverse_contact
+c18  nothing new, stored own-domain address bounces           B>D   not_found  unreachable, saved tier B
 
 Attempt trace for c04 (provider returns a former employer's address as verified):
   - reverse_contact=rejected:not_current_company(alisha.bradford@northwindmedia.example, provider said verified)
@@ -113,26 +124,23 @@ Attempt trace for c08 (stale address, new one found):
 Attempt trace for c13 (a provider is down):
   - reverse_contact=miss
   - hunter=outage(http_503)
-  - prospeo_anyapi=miss
   - outage_nothing_written
 
 A client's email to c01 bounces:
   tier A -> D, saved tier A for recovery
 
 Calls by stage and tool (issued / billed under each tool's billing model):
-  enrichment   bounceban        issued= 9  billed= 9
-  enrichment   hunter           issued=10  billed= 4
-  enrichment   prospeo_anyapi   issued= 6  billed= 6
-  enrichment   reverse_contact  issued=14  billed= 7
+  enrichment   bounceban        issued=11  billed=11
+  enrichment   hunter           issued=11  billed= 5
+  enrichment   reverse_contact  issued=15  billed= 7
   enrichment   serper           issued= 3  billed= 3
   stale_check  bounceban        issued= 1  billed= 1
   stale_check  hunter           issued= 2  billed= 1
-  stale_check  prospeo_anyapi   issued= 1  billed= 1
   stale_check  reverse_contact  issued= 2  billed= 2
   stale_check  serper           issued= 2  billed= 2
-  billed calls: day 2026-03-02 = 29, day 2026-03-03 = 7
+  billed calls: day 2026-03-02 = 26, day 2026-03-03 = 6
 
-Demo output: 11 verified, 2 moved to unreachable, 14 meter rows for 17 contacts.
+Demo output: 11 verified, 3 moved to unreachable, 11 meter rows for 18 contacts.
 ```
 
 Regenerate the fixtures with `python scripts/make_sample_data.py` and run the tests with
@@ -162,6 +170,6 @@ Regenerate the fixtures with `python scripts/make_sample_data.py` and run the te
 ## Stack
 
 Python 3.9+, standard library only (`sqlite3` for the call log, `urllib` for the real adapters).
-Monid gateway in front of Reverse Contact, Hunter, Prospeo via AnyAPI and BounceBan; Serper for
+Monid gateway in front of Reverse Contact, Hunter and BounceBan (Prospeo via AnyAPI as an optional adapter); Serper for
 the company-domain bootstrap. Mock adapters are the default for the demo and tests. pytest,
 ruff, Faker for synthetic data.

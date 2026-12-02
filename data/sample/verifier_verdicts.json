@@ -10,6 +10,8 @@
   "bradley.george@wk.example": "good",
   "bradley.george@hollisgroup.example": "good",
   "elizabeth.edwards@acmestudio.example": "good",
+  "christina.shaffer@lumenatelier.example": "risky",
   "andrea.jimenez@bluepeakfoods.example": "good",
-  "jeremy.hernandez@northwindmedia.example": "good"
+  "jeremy.hernandez@northwindmedia.example": "good",
+  "christopher.lopez@bluepeakfoods.example": "bad"
 }

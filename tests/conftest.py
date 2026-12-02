@@ -14,10 +14,11 @@ from email_waterfall.waterfall import ContactStore
 def make_wf():
     """Build a waterfall around one contact and per-provider fixture answers."""
 
-    def _make(contact: Contact, answers=None, verdicts=None, judge=None):
+    def _make(contact: Contact, answers=None, verdicts=None, judge=None,
+              names=("hunter", "reverse_contact")):
+        """`names` defaults to the production finders; pass an optional one to include it."""
         answers = answers or {}
-        finders = [MockFinder(n, {contact.id: answers.get(n, {})})
-                   for n in ("prospeo_anyapi", "hunter", "reverse_contact")]
+        finders = [MockFinder(n, {contact.id: answers.get(n, {})}) for n in names]
         verifier = MockVerifier(verdicts or {})
         meter = CostMeter(today=date(2026, 3, 2))
         store = ContactStore([contact])

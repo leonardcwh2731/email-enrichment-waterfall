@@ -28,7 +28,7 @@
   {
     "id": "c03",
     "client_id": "client-a",
-    "scenario": "domain via Serper; only per-call provider hits",
+    "scenario": "domain via Serper; Hunter hits on it",
     "full_name": "Patrick Cooper",
     "company_name": "Tidewater Labs",
     "company_domain": "",
@@ -151,7 +151,7 @@
   {
     "id": "c11",
     "client_id": "client-a",
-    "scenario": "nothing new, stored address on own company domain",
+    "scenario": "nothing new, stored own-domain address inconclusive",
     "full_name": "Christina Shaffer",
     "company_name": "Lumen Atelier",
     "company_domain": "lumenatelier.example",
@@ -245,5 +245,18 @@
     "tier": "D",
     "positions": [],
     "intended_tier": "C"
+  },
+  {
+    "id": "c18",
+    "client_id": "client-b",
+    "scenario": "nothing new, stored own-domain address bounces",
+    "full_name": "Christopher Lopez",
+    "company_name": "Bluepeak Foods",
+    "company_domain": "bluepeakfoods.example",
+    "linkedin_url": "https://www.linkedin.com/in/sample-c18",
+    "work_email": "christopher.lopez@bluepeakfoods.example",
+    "email_status": "verified",
+    "tier": "B",
+    "positions": []
   }
 ]

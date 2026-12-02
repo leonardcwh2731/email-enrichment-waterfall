@@ -32,7 +32,7 @@ def person():
 
 def main() -> None:
     contacts, verdicts = [], {}
-    finders = {"reverse_contact": {}, "hunter": {}, "prospeo_anyapi": {}}
+    finders = {"reverse_contact": {}, "hunter": {}}
 
     def add(cid, scenario, company, domain, tier="B", client=CLIENT_A, **extra):
         first, last, local = person()
@@ -57,9 +57,9 @@ def main() -> None:
     answer("hunter", "c02", f"{local}@northwindmedia.example")
     verdicts[f"{local}@northwindmedia.example"] = "good"
 
-    local, _ = add("c03", "domain via Serper; only per-call provider hits",
+    local, _ = add("c03", "domain via Serper; Hunter hits on it",
                    "Tidewater Labs", "")
-    answer("prospeo_anyapi", "c03", f"{local}@tidewaterlabs.example")
+    answer("hunter", "c03", f"{local}@tidewaterlabs.example")
     verdicts[f"{local}@tidewaterlabs.example"] = "good"
 
     local, _ = add("c04", "provider returns a former employer's address as verified",
@@ -110,9 +110,10 @@ def main() -> None:
     add("c10", "every provider misses", "Copperleaf Retail", "copperleafretail.example",
         tier="A")
 
-    local, _ = add("c11", "nothing new, stored address on own company domain", "Lumen Atelier",
+    local, _ = add("c11", "nothing new, stored own-domain address inconclusive", "Lumen Atelier",
                    "lumenatelier.example", tier="C", email_status="verified")
     contacts[-1]["work_email"] = f"{local}@lumenatelier.example"
+    verdicts[f"{local}@lumenatelier.example"] = "risky"
 
     local, _ = add("c12", "operator-vouched address re-checked, nothing better", "Tidewater Labs",
                    "", tier="B", email_status="verified (manual)")
@@ -141,6 +142,11 @@ def main() -> None:
                    email_status="not_found", client=CLIENT_B)
     answer("reverse_contact", "c17", f"{local}@northwindmedia.example")
     verdicts[f"{local}@northwindmedia.example"] = "good"
+
+    local, _ = add("c18", "nothing new, stored own-domain address bounces", "Bluepeak Foods",
+                   "bluepeakfoods.example", tier="B", email_status="verified", client=CLIENT_B)
+    contacts[-1]["work_email"] = f"{local}@bluepeakfoods.example"
+    verdicts[f"{local}@bluepeakfoods.example"] = "bad"
 
     families = [["Harbor & Finch", "Copperleaf Retail"]]
     # What a Google search (Serper) returns for companies with no usable stored domain.

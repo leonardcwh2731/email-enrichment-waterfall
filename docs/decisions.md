@@ -47,13 +47,15 @@ failure.
 
 Total failure moves a contact to tier D, but the previous tier is saved in `intended_tier` and
 never overwritten by a second demotion. A later verified address restores it. "Do not contact"
-always wins over unreachable, and two carve-outs keep an address rather than demote: an
-operator-vouched address on re-check, and a stored address that already sits on the person's
-own company domain. "We could not find a new address" is not evidence that the one we hold is
-wrong.
+always wins over unreachable. An operator-vouched address is kept on re-check. A stored
+address on the person's own company domain is no longer kept on faith: "we could not find a
+new address" is not evidence the one we hold is wrong, but it is not evidence it works either,
+so it goes to the verifier. "good" counts as verified, "bad" means unreachable, and only an
+inconclusive verdict keeps it as vouched.
 
-**Trade-off:** a kept own-domain address may still bounce. A bounce moves the contact to
-unreachable through the same rule, so the error corrects itself on the first failed send.
+**Trade-off:** one extra verifier call for each contact that ends on an own-domain address.
+That is cheaper than discovering the bounce on a client's real send, which is how the old
+"keep it" rule corrected itself.
 
 ## 6. Meter on issue, keyed down to the day and stage
 
@@ -66,10 +68,20 @@ and windowed reports become one `WHERE` clause.
 
 ## 7. One gateway for four tools
 
-Reverse Contact, Hunter, Prospeo (via AnyAPI) and BounceBan are all called through Monid. One
+Reverse Contact, Hunter and BounceBan (and the optional Prospeo-via-AnyAPI adapter) are all called through Monid. One
 key, one request shape, one place to handle polling and errors. The gateway passes the
 provider's own HTTP status through, so the adapters read it instead of raising: a 404 is a
 normal "no match", not an error.
 
 **Trade-off:** the gateway is a single point of failure. That is why an outage writes nothing
 (decision 4): when the gateway is down, every contact stays exactly as it was.
+
+## 8. Keep a provider only while it earns its place
+
+The per-call finder was dropped after a live test on real contacts: it rescued no contact the
+two free-on-a-miss finders had missed, and on contacts nobody had data for it was the only step
+that cost anything. Its adapter stays in the repo so it can be re-tested without rewriting the
+request and response handling.
+
+**Trade-off:** a hard contact that only the dropped finder knows is lost. The test found none,
+and the optional adapter means the decision is cheap to revisit.

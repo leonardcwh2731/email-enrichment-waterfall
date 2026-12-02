@@ -80,6 +80,7 @@ class VerifyResult:
     status: str = ""
     outage: bool = False
     score: int = 0
+    retryable: bool = False  # an empty/unrecognised verdict, worth one immediate re-check
 
 
 @dataclass

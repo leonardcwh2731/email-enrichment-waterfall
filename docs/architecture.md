@@ -13,25 +13,25 @@ flowchart TD
     F1 -->|candidate| G
     F1 -->|miss / outage| F2[Hunter via Monid<br/>free on a miss]
     F2 -->|candidate| G
-    F2 -->|miss / outage| F3["Prospeo via AnyAPI,<br/>through Monid<br/>billed every call"]
-    F3 -->|candidate| G
     G{"Guards: no<br/>shortener, no<br/>free-mail,<br/>current company<br/>domain, names the<br/>person"}
     G -->|rejected| NEXT[Next provider]
     G -->|passes| BV{"BounceBan via<br/>AnyAPI, through<br/>Monid<br/>billed every call"}
     BV -->|good| W["Write address,<br/>rotate older ones,<br/>restore saved tier<br/>if unreachable"]
     BV -->|bad / risky| NEXT
-    F3 -->|nothing verified| R{Any outage?}
+    F2 -->|nothing verified| R{Any outage?}
     R -->|yes| E["Status error, write<br/>nothing"]
     R -->|no| FB{Fallback}
     FB -->|do not contact| E1[Tier E kept]
     FB -->|operator re-check| E2[Vouched address kept]
-    FB -->|"stored address on<br/>own company domain"| E3["Kept as verified<br/>manual"]
+    FB -->|"stored address on<br/>own company domain"| SB{"BounceBan on the<br/>stored address"}
+    SB -->|good| W
+    SB -->|"risky /<br/>outage"| E3["Kept as verified<br/>manual"]
+    SB -->|bad| E4
     FB -->|otherwise| E4[Unreachable tier D,<br/>previous tier saved]
     BOUNCE["Client's email<br/>bounced"] --> E4
     METER[("Call meter: issued +<br/>billed<br/>client, provider,<br/>operation, run, day,<br/>stage")]
     F1 -.-> METER
     F2 -.-> METER
-    F3 -.-> METER
     D -.-> METER
     BV -.-> METER
 ```
@@ -48,21 +48,24 @@ flowchart TD
    is not a URL shortener. Next choice: the work-email domain, under the same tests. Last: a
    Serper (Google) search on the company name, accepted only if the result passes the same
    tests, and saved back to the record. With no domain, the LinkedIn-keyed lookups still run.
-3. **Providers.** `order_finders` sorts by billing model: tools that charge only on a hit come
-   first, the per-call tool last (production order breaks ties). All four email tools are
-   reached through one gateway, Monid, with one key. Reverse Contact gets the LinkedIn URL,
-   name and domain; Hunter gets name, domain and LinkedIn handle; Prospeo via AnyAPI gets the
-   LinkedIn URL. Inside a gateway run, a provider 404 is a miss; a 429, 5xx or missing status
+3. **Providers.** Production runs Reverse Contact then Hunter (`PRODUCTION_ORDER`).
+   `order_finders` sorts by billing model, so the optional per-call finder (Prospeo via AnyAPI,
+   in `OPTIONAL_FINDERS`) sorts last if passed in. Everything is reached through one gateway,
+   Monid, with one key. Reverse Contact gets the LinkedIn URL, name and domain; Hunter gets
+   name, domain and LinkedIn handle; the optional Prospeo adapter gets the LinkedIn URL. Inside a gateway run, a provider 404 is a miss; a 429, 5xx or missing status
    is an outage. Each provider returns a candidate, a miss,
    or an outage.
 4. **Guards** (`guards.candidate_rejection`) run on every candidate before any verification
    spend. A provider saying "verified" is recorded in the trace and ignored.
 5. **Verifier.** BounceBan, chosen because it resolves catch-all domains instead of accepting
-   every address on them. Only a `good` verdict wins; an unrecognised verdict is an outage. `bad` and `risky` fall through to the next provider.
+   every address on them. Only a `good` verdict wins; an empty or unrecognised verdict is
+   retried once, then treated as an outage. `bad` and `risky` fall through to the next provider.
 6. **Fallback.** An outage anywhere means "we could not ask", not "nothing exists", so nothing
    is written. Otherwise the fallback order is: do-not-contact wins; an operator re-check keeps
-   the vouched address; a stored address on the company's own domain is kept; everything else
-   moves to the unreachable tier with the previous tier saved in `intended_tier`.
+   the vouched address; a stored address on the company's own domain is sent to the verifier
+   (unless a finder already returned it): `good` = verified, `bad` = unreachable, inconclusive =
+   kept as `verified (manual)`; everything else moves to the unreachable tier with the previous
+   tier saved in `intended_tier`.
 7. **Metering.** Every request is counted when it is issued. A billed call is added by billing
    model: free-on-miss tools only on a hit, per-call tools always. Prices are applied outside
    this repo; none are stored. Rows are keyed by

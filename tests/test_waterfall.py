@@ -1,9 +1,22 @@
 from __future__ import annotations
 
 from email_waterfall.models import VERIFIED_MANUAL, Contact
-from email_waterfall.providers import BILLING, PER_CALL, MockDomainLookup, MockFinder, order_finders
+from email_waterfall.providers import (
+    BILLING,
+    OPTIONAL_FINDERS,
+    PER_CALL,
+    PRODUCTION_ORDER,
+    MockDomainLookup,
+    MockFinder,
+    order_finders,
+)
 
 GOOD = "dana.okafor@acmestudio.example"
+
+
+def test_production_finders_are_reverse_contact_then_hunter():
+    assert PRODUCTION_ORDER == ("reverse_contact", "hunter")
+    assert "prospeo_anyapi" in OPTIONAL_FINDERS and "prospeo_anyapi" not in PRODUCTION_ORDER
 
 
 def test_order_is_free_on_miss_first_then_per_call():
@@ -77,6 +90,32 @@ def test_own_domain_address_is_kept_when_nothing_new(make_wf, contact):
     out = wf.enrich("x1")
     assert store.get("x1").tier == "A" and store.get("x1").email_status == VERIFIED_MANUAL
     assert out.note.startswith("kept")
+
+
+def test_own_domain_address_that_bounces_is_unreachable(make_wf, contact):
+    contact.work_email = "dana@acmestudio.example"
+    wf, store, _ = make_wf(contact, verdicts={"dana@acmestudio.example": "bad"})
+    out = wf.enrich("x1")
+    assert store.get("x1").tier == "D" and store.get("x1").intended_tier == "A"
+    assert store.get("x1").email_status != VERIFIED_MANUAL
+    assert "bounces" in out.note or out.tier_after == "D"
+
+
+def test_own_domain_address_that_verifies_is_verified(make_wf, contact):
+    contact.work_email = "dana@acmestudio.example"
+    wf, store, _ = make_wf(contact, verdicts={"dana@acmestudio.example": "good"})
+    out = wf.enrich("x1")
+    assert out.status == "verified" and out.source == "stored_address"
+    assert store.get("x1").tier == "A"
+
+
+def test_own_domain_address_already_checked_is_not_rechecked(make_wf, contact):
+    contact.work_email = "dana@acmestudio.example"
+    wf, store, _ = make_wf(contact, {"reverse_contact": {"email": "dana@acmestudio.example"}},
+                           verdicts={"dana@acmestudio.example": "bad"})
+    wf.enrich("x1")
+    assert wf.verifier.calls == 1
+    assert store.get("x1").tier == "D"
 
 
 def test_operator_vouched_address_skips_providers_by_default(make_wf, contact):

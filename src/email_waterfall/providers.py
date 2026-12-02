@@ -30,8 +30,11 @@ BILLING: Dict[str, str] = {
     "bounceban": PER_CALL,
 }
 
-# Tie-break inside a billing group: the production order.
-PRODUCTION_ORDER = ("reverse_contact", "hunter", "prospeo_anyapi")
+# The production waterfall. Prospeo via AnyAPI was dropped: on 60 live contacts it rescued no
+# address the two free-on-a-miss finders had missed, while being the only per-call finder. Its
+# adapter is kept as an OPTIONAL finder; if you pass it in, `order_finders` still puts it last.
+PRODUCTION_ORDER = ("reverse_contact", "hunter")
+OPTIONAL_FINDERS = ("prospeo_anyapi",)
 
 
 class EmailFinder(Protocol):
@@ -124,7 +127,8 @@ class MockDomainLookup:
 def order_finders(finders):
     """Free-on-a-miss finders first, per-call finders last; production order breaks ties.
 
-    This gives Reverse Contact -> Hunter -> Prospeo via AnyAPI.
+    Production: Reverse Contact -> Hunter. An optional per-call finder (Prospeo via AnyAPI)
+    still sorts last if passed in.
     """
     def rank(f):
         known = f.name in PRODUCTION_ORDER

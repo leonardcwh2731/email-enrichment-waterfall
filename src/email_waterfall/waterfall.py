@@ -8,7 +8,9 @@ Per contact:
   3. Ask each finder, cheapest-on-miss first. Every candidate passes the shared guards,
      then the deliverability verifier. The first "good" address wins.
   4. If nothing verified: an outage writes nothing; otherwise apply the honest fallback
-     (keep a vouched address, keep an own-domain address, or move to "unreachable").
+     (keep a vouched address, or move to "unreachable"). A stored address on the contact's own
+     company domain is verified first: "good" counts as verified, "bad" means unreachable, and
+     only an inconclusive verdict keeps it as "verified (manual)".
 """
 
 from __future__ import annotations
@@ -144,14 +146,16 @@ class Waterfall:
             out.attempts.append("operator_vouched_rerun(address no longer fits company)")
 
         domain = self._resolve_domain(contact, refused_domain, out)
-        winner, outage = self._run_steps(contact, domain, refused_domain, out)
+        verdicts: Dict[str, str] = {}
+        winner, outage = self._run_steps(contact, domain, refused_domain, out, verdicts)
         if winner:
             return out
         if outage:
             out.status = OUTCOME_ERROR
             out.attempts.append("outage_nothing_written")
             return out
-        return self._fallback(contact, out, stale=stale, manual_rerun=manual_rerun)
+        return self._fallback(contact, out, stale=stale, manual_rerun=manual_rerun,
+                              verdicts=verdicts)
 
     def record_bounce(self, contact_id: str) -> Dict[str, object]:
         """A client's email to this contact bounced: move it to the unreachable tier."""
@@ -190,8 +194,8 @@ class Waterfall:
         out.attempts.append("no_domain(LinkedIn-keyed steps still run)")
         return ""
 
-    def _run_steps(self, contact: Contact, domain: str, refused: str,
-                   out: Outcome) -> Tuple[str, bool]:
+    def _run_steps(self, contact: Contact, domain: str, refused: str, out: Outcome,
+                   verdicts: Optional[Dict[str, str]] = None) -> Tuple[str, bool]:
         """Return (winning address or '', whether any provider or the verifier was down)."""
         tried = set()
         outage = False
@@ -217,14 +221,15 @@ class Waterfall:
             if why:
                 out.attempts.append(f"{step}=rejected:{why}({found.email}{claim})")
                 continue
-            good, down = self._verified(step, found.email, out)
+            good, down = self._verified(step, found.email, out, verdicts)
             outage = outage or down
             if good:
                 self._mark_verified(contact, found.email, step, out)
                 return found.email, outage
         return "", outage
 
-    def _verified(self, step: str, email: str, out: Outcome) -> Tuple[bool, bool]:
+    def _verified(self, step: str, email: str, out: Outcome,
+                  verdicts: Optional[Dict[str, str]] = None) -> Tuple[bool, bool]:
         name = self.verifier.name
         self._issue(name, "verify")
         verdict = self.verifier.verify(email)
@@ -232,6 +237,8 @@ class Waterfall:
         if verdict.outage:
             out.attempts.append(f"{step}=found({email}); {name}=outage")
             return False, True
+        if verdicts is not None:
+            verdicts[email.lower()] = verdict.status
         out.attempts.append(f"{step}=found({email}); {name}={verdict.status}")
         if verdict.status == "good":
             out.confidence = verdict.score
@@ -247,8 +254,8 @@ class Waterfall:
         out.status, out.email, out.source = OUTCOME_VERIFIED, email, source
         out.tier_after = contact.tier
 
-    def _fallback(self, contact: Contact, out: Outcome, *, stale: bool,
-                  manual_rerun: bool) -> Outcome:
+    def _fallback(self, contact: Contact, out: Outcome, *, stale: bool, manual_rerun: bool,
+                  verdicts: Optional[Dict[str, str]] = None) -> Outcome:
         out.status = OUTCOME_NOT_FOUND
         if manual_rerun:
             out.status, out.email = OUTCOME_VERIFIED, contact.work_email
@@ -259,15 +266,30 @@ class Waterfall:
             out.note = "do-not-contact wins over unreachable"
             return out
         own = domain_of(contact.work_email)
+        bounces = False
         if (not stale and contact.tier in REACHABLE_TIERS and own and not is_free_mail(own)
                 and domain_belongs_to_company(own, contact.company_name)
                 and contact.company_name):
-            self.store.update(contact.id, {"email_status": VERIFIED_MANUAL})
-            out.note = "kept: stored address is on own company domain"
-            return out
+            # The stored address sits on the person's own company domain. Ask the verifier
+            # rather than assume it works: an address on the right domain can still bounce.
+            stored = contact.work_email.lower()
+            verdicts = verdicts if verdicts is not None else {}
+            if stored not in verdicts:
+                good, _down = self._verified("stored_address", stored, out, verdicts)
+                if good:
+                    self._mark_verified(contact, stored, "stored_address", out)
+                    out.note = "stored address verified"
+                    return out
+            status = verdicts.get(stored, "")  # "" = verifier outage: inconclusive
+            if status != "bad":
+                self.store.update(contact.id, {"email_status": VERIFIED_MANUAL})
+                out.note = "kept: stored address is on own company domain (verifier inconclusive)"
+                return out
+            bounces = True
         self.store.update(contact.id, {"email_status": NOT_FOUND})
-        self.store.update(contact.id, tiers.unreachable_changes(
-            contact, "stale address, no current one found" if stale else "no deliverable email"))
+        reason = ("stale address, no current one found" if stale
+                  else "stored address bounces" if bounces else "no deliverable email")
+        self.store.update(contact.id, tiers.unreachable_changes(contact, reason))
         out.tier_after = contact.tier
         out.note = f"unreachable, saved tier {contact.intended_tier or '-'}"
         return out

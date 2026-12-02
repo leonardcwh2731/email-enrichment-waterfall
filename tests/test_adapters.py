@@ -53,6 +53,21 @@ def test_prospeo_masked_address_is_never_returned():
     assert ProspeoAnyApiFinder(gateway(200, data, [])).find(C, "").email == ""
 
 
+def test_bounceban_empty_verdict_is_retried_once():
+    calls = []
+
+    def transport(method, url, body, headers):
+        calls.append(1)
+        status = "" if len(calls) == 1 else "good"
+        data = {"items": [{"email": "a@b.example", "status": status}]}
+        return 200, {"status": "COMPLETED", "output": {"data": data},
+                     "providerResponse": {"httpStatus": 200}}
+
+    v = BounceBanVerifier(MonidGateway(api_key="test-key", transport=transport))
+    assert v.verify("a@b.example").status == "good"
+    assert len(calls) == 2
+
+
 def test_bounceban_unknown_verdict_is_an_outage():
     v = BounceBanVerifier(gateway(200, {"items": [{"email": "a@b.example", "status": "good"}]}, []))
     assert v.verify("a@b.example").status == "good"

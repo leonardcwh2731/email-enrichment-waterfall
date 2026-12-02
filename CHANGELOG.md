@@ -45,3 +45,16 @@ The waterfall moved to Reverse Contact, then Hunter, then Prospeo via AnyAPI, or
 a miss costs. Every candidate is now checked by one independent deliverability verifier,
 BounceBan, after a provider was seen marking a former employer's address as verified. A
 provider or verifier outage now writes nothing instead of demoting the contact.
+
+## 2026-12-02: Per-call finder dropped; own-domain addresses verified, not assumed
+The per-call finder (Prospeo via AnyAPI) was removed from the production order after a
+live test: it rescued no contact the two free-on-a-miss finders had missed, while being the
+only finder charged on every request. Its adapter stays as an option.
+
+The 2026-08-26 rule that kept an own-domain address without checking it was replaced. That
+address is now sent to the verifier: "good" counts as verified, "bad" moves the contact to
+unreachable, and only an inconclusive verdict keeps it as vouched. The live test found
+contacts kept as reachable whose stored address the verifier said bounces.
+
+The verifier occasionally returned an empty verdict that resolved on an immediate re-check,
+so an empty verdict is now retried once before it counts as an outage.
