@@ -1,75 +1,76 @@
 # Architecture
 
 ```mermaid
+%%{init: {"flowchart": {"htmlLabels": false}}}%%
 flowchart TD
-    A[Contact record] --> M{Mode}
-    M -->|"stored address at an<br/>ENDED employer"| S["Stale mode: refuse<br/>the old domain"]
-    M -->|"operator-vouched<br/>address"| V{"Operator asked to<br/>re-check<br/>and address no<br/>longer fits?"}
-    V -->|no| K0["Keep vouched<br/>address, no calls"]
-    V -->|yes| D
-    M -->|normal| D["Domain of the<br/>CURRENT company:<br/>stored domain, then<br/>work-email domain,<br/>then Serper search<br/>on the company name"]
-    S --> D
-    D --> F1["Reverse Contact via<br/>Monid<br/>free on a miss"]
-    F1 -->|candidate| G
-    F1 -->|miss / outage| F2[Hunter via Monid<br/>free on a miss]
-    F2 -->|candidate| G
-    G{"Guards: no<br/>shortener, no<br/>free-mail,<br/>current company<br/>domain, names the<br/>person"}
-    G -->|rejected| NEXT[Next provider]
-    G -->|passes| BV{"BounceBan via<br/>AnyAPI, through<br/>Monid<br/>billed every call"}
-    BV -->|good| W["Write address,<br/>rotate older ones,<br/>restore saved tier<br/>if unreachable"]
-    BV -->|bad / risky| NEXT
-    F2 -->|nothing verified| R{Any outage?}
-    R -->|yes| E["Status error, write<br/>nothing"]
-    R -->|no| FB{Fallback}
-    FB -->|do not contact| E1[Tier E kept]
-    FB -->|operator re-check| E2[Vouched address kept]
-    FB -->|"stored address on<br/>own company domain"| SB{"BounceBan on the<br/>stored address"}
-    SB -->|good| W
-    SB -->|"risky /<br/>outage"| E3["Kept as verified<br/>manual"]
-    SB -->|bad| E4
-    FB -->|otherwise| E4[Unreachable tier D,<br/>previous tier saved]
-    BOUNCE["Client's email<br/>bounced"] --> E4
-    METER[("Call meter: issued +<br/>billed<br/>client, provider,<br/>operation, run, day,<br/>stage")]
+    A["A contact"] --> M{"Address at<br/>an old job?"}
+    M -->|"yes"| S["Refuse the<br/>old domain"]
+    M -->|"no"| V{"Vouched for,<br/>no re-check<br/>needed?"}
+    V -->|"yes"| K0["Keep it,<br/>no lookups"]
+    V -->|"no"| D
+    S --> D["Find company<br/>domain<br/>(Serper)"]
+    D --> F1["Ask Reverse<br/>Contact<br/>(pay on hit)"]
+    F1 -->|"no match"| F2["Ask Hunter<br/>(pay on hit)"]
+    F1 & F2 -->|"found one"| G{"Passes the<br/>checks?"}
+    G -->|"no"| NEXT["Try next<br/>provider"]
+    G -->|"yes"| BV{"Delivers?<br/>(BounceBan)"}
+    BV -->|"yes"| W["Save it and<br/>restore any<br/>saved tier"]
+    BV -->|"no"| NEXT
+    F2 -->|"nothing<br/>found"| R{"Any tool<br/>down?"}
+    R -->|"yes"| E["Change<br/>nothing"]
+    R -->|"no"| FB["Choose the<br/>fallback"]
+    FB -->|"do not<br/>contact"| E1["Stays do<br/>not contact"]
+    FB -->|"vouched"| E2["Keep stored<br/>address"]
+    FB -->|"own domain"| SB{"Delivers?<br/>(BounceBan)"}
+    SB -->|"yes"| W
+    SB -->|"unsure"| E2
+    SB -->|"no"| E4
+    FB -->|"otherwise"| E4["Unreachable,<br/>old tier<br/>saved"]
+    BOUNCE["Client's<br/>email<br/>bounced"] --> E4
+    METER[("Count every<br/>call per<br/>client, day")]
+    D -.-> METER
     F1 -.-> METER
     F2 -.-> METER
-    D -.-> METER
     BV -.-> METER
 ```
 
 ## Data flow
 
-1. **Mode.** `Waterfall.check_stale_and_fix` runs `stale.stale_former_employer`. If the stored
-   address's domain belongs to an ended past position (and a corporate-family check does not
-   say it is the same group), the waterfall runs in stale mode: the old domain is refused even
-   if a provider returns it and the verifier says it is deliverable. An operator-vouched
-   address (`verified (manual)`) is skipped with no calls unless the operator asks for a
-   re-check and the address no longer fits the current company.
-2. **Domain.** The stored company domain is used only if it belongs to the current company and
-   is not a URL shortener. Next choice: the work-email domain, under the same tests. Last: a
-   Serper (Google) search on the company name, accepted only if the result passes the same
-   tests, and saved back to the record. With no domain, the LinkedIn-keyed lookups still run.
-3. **Providers.** Production runs Reverse Contact then Hunter (`PRODUCTION_ORDER`).
-   `order_finders` sorts by billing model, so the optional per-call finder (Prospeo via AnyAPI,
-   in `OPTIONAL_FINDERS`) sorts last if passed in. Everything is reached through one gateway,
-   Monid, with one key. Reverse Contact gets the LinkedIn URL, name and domain; Hunter gets
-   name, domain and LinkedIn handle; the optional Prospeo adapter gets the LinkedIn URL. Inside a gateway run, a provider 404 is a miss; a 429, 5xx or missing status
-   is an outage. Each provider returns a candidate, a miss,
-   or an outage.
-4. **Guards** (`guards.candidate_rejection`) run on every candidate before any verification
-   spend. A provider saying "verified" is recorded in the trace and ignored.
-5. **Verifier.** BounceBan, chosen because it resolves catch-all domains instead of accepting
-   every address on them. Only a `good` verdict wins; an empty or unrecognised verdict is
-   retried once, then treated as an outage. `bad` and `risky` fall through to the next provider.
-6. **Fallback.** An outage anywhere means "we could not ask", not "nothing exists", so nothing
-   is written. Otherwise the fallback order is: do-not-contact wins; an operator re-check keeps
-   the vouched address; a stored address on the company's own domain is sent to the verifier
-   (unless a finder already returned it): `good` = verified, `bad` = unreachable, inconclusive =
-   kept as `verified (manual)`; everything else moves to the unreachable tier with the previous
-   tier saved in `intended_tier`.
-7. **Metering.** Every request is counted when it is issued. A billed call is added by billing
-   model: free-on-miss tools only on a hit, per-call tools always. Prices are applied outside
-   this repo; none are stored. Rows are keyed by
-   `(client, provider, operation, run, day, stage)`.
+1. **Address at an old job?** If the stored address's domain belongs to a job that has ended
+   (and a check on corporate groups does not say it is the same company), this run refuses
+   that domain, even if a provider returns it and the checker says it delivers.
+   **Vouched for, no re-check needed?** An address the team vouched for by hand is kept with
+   no lookups, unless the team asks for a re-check and the address no longer fits the
+   current company.
+2. **Find company domain.** The stored company domain is used only if it belongs to the
+   current company and is not a link shortener. Next choice: the work-email domain, under the
+   same tests. Last: a Serper (Google) search on the company name, accepted only if the result
+   passes the same tests, and saved back to the record. With no domain, the lookups keyed on
+   the LinkedIn profile still run.
+3. **Ask the providers.** Production asks Reverse Contact, then Hunter. Both charge only when
+   they find something; an optional paid-per-call finder (Prospeo via AnyAPI) is kept as an
+   adapter and would sort last if switched on. Every tool is reached through one gateway,
+   Monid, with one key. Reverse Contact gets the LinkedIn profile, name and domain; Hunter
+   gets name, domain and LinkedIn handle. "Not found" is a miss; a rate limit, a server error
+   or no answer counts as the tool being down.
+4. **Passes the checks?** Every candidate is checked before any money is spent on checking it
+   delivers: no link shorteners, no free-mail, on the current company's domain, and it names
+   the person. A provider saying "verified" is noted and ignored.
+5. **Delivers? (BounceBan)** BounceBan was chosen because it can tell real addresses apart on
+   catch-all domains instead of accepting every address on them. Only a clear "good" wins and
+   is saved; an older address moves down the list, and a contact marked unreachable gets its
+   saved tier back. An answer it cannot read is retried once, then counts as the tool being
+   down. "Bad" and "risky" move on to the next provider.
+6. **Any tool down?** A tool being down means "we could not ask", not "nothing exists", so
+   nothing is changed. **Choose the fallback.** Otherwise, in order: a do-not-contact contact
+   stays do-not-contact; a vouched address being re-checked is kept; a stored address on the
+   person's own company domain is sent to BounceBan (delivers = saved, fails = unreachable,
+   unsure = kept); everyone else is marked unreachable with the previous tier saved. A
+   client's email that bounces also marks the contact unreachable.
+7. **Count every call.** Every request is counted when it is sent. A billed call is counted by
+   billing model: free-on-a-miss tools only when they find something, paid-per-call tools
+   always. Prices are applied outside this repo; none are stored. Counts are kept per client,
+   provider, task, run, day and stage.
 
 ## Modules
 

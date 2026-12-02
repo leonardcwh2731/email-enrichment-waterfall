@@ -31,41 +31,45 @@ honest label, not a guess.
 ## How it works
 
 ```mermaid
+%%{init: {"flowchart": {"htmlLabels": false}}}%%
 flowchart LR
-    C[Contact] --> M{Stale address?}
-    M -->|"yes: refuse old<br/>domain"| D
-    M -->|no| D["Domain of CURRENT<br/>company<br/>stored, work email,<br/>or Serper search"]
-    D --> P1[Reverse Contact<br/>free on miss] --> P2[Hunter<br/>free on miss]
-    P1 & P2 -->|candidate| G{Guards}
-    G -->|pass| V{BounceBan<br/>billed per call}
-    V -->|good| OK[Write address,<br/>rotate older ones]
-    V -->|bad / risky| NEXT[next provider]
-    P2 -->|nothing verified| F{Fallback}
-    F --> E["outage: write<br/>nothing"]
-    F --> K["vouched: keep"]
-    F --> SV{"own-domain<br/>address:<br/>BounceBan"}
-    SV -->|good| OK
-    SV -->|"risky /<br/>outage"| K
-    SV -->|bad| U
-    F --> U["tier D, previous<br/>tier saved"]
+    C["A contact"] --> M{"Address at<br/>an old job?"}
+    M -->|"yes"| S["Refuse the<br/>old domain"] --> D
+    M -->|"no"| D["Find company<br/>domain<br/>(Serper)"]
+    D --> P1["Ask Reverse<br/>Contact<br/>(pay on hit)"] --> P2["Ask Hunter<br/>(pay on hit)"]
+    P1 & P2 -->|"found one"| G{"Passes the<br/>checks?"}
+    G -->|"yes"| V{"Delivers?<br/>(BounceBan)"}
+    G -->|"no"| NEXT["Try next<br/>provider"]
+    V -->|"yes"| OK["Save the<br/>address"]
+    V -->|"no"| NEXT
+    P2 -->|"nothing<br/>found"| F{"Any tool<br/>down?"}
+    F -->|"yes"| E["Change<br/>nothing"]
+    F -->|"no"| SV{"Old address<br/>on own<br/>domain?"}
+    SV -->|"yes"| SB{"Delivers?<br/>(BounceBan)"}
+    SB -->|"yes"| OK
+    SB -->|"unsure"| K["Keep it"]
+    SB -->|"no"| U["Mark<br/>unreachable"]
+    SV -->|"no"| U
 ```
 
-1. **Mode.** If the stored address sits on the domain of an ended job, run in stale mode and
-   refuse that domain, even if it is still deliverable.
-2. **Domain.** The stored company domain if it agrees with the company name, else the work-email
-   domain, else a Serper (Google) search on the company name. A two-letter domain counts only
-   if it is the company's initials.
-3. **Providers.** Reverse Contact, then Hunter, sorted by billing model (an optional per-call
-   finder would sort last). Finders and verifier are all called through the Monid gateway with
-   one key. Each returns a candidate, a miss or an outage.
-4. **Guards, then verifier.** A provider saying "verified" is logged and ignored. Only
-   BounceBan's "good" wins; it was chosen because it resolves catch-all domains. An empty
-   verdict is retried once before it counts as an outage.
-5. **Fallback.** If any tool was unreachable, nothing is written and the status is "error",
-   never a demotion. Otherwise: do-not-contact wins; an operator-vouched address is kept; an
-   address on the person's own company domain is checked by BounceBan ("good" = verified, "bad"
-   = unreachable, inconclusive = kept as vouched); everything else goes to tier D with its
-   previous tier saved, and a later verified address restores it.
+1. **Address at an old job?** If the stored address sits on the domain of an employer the
+   person has left, refuse that domain for this run, even if it still delivers.
+2. **Find company domain.** Use the stored company domain if it matches the company name,
+   else the domain of the work email, else a Serper (Google) search on the company name. A
+   two-letter domain counts only if it is the company's initials.
+3. **Ask the providers.** Reverse Contact, then Hunter. Both charge only when they find an
+   address, so the order is set by billing model. All tools are reached through the Monid
+   gateway with one key. Each one finds an address, finds nothing, or is down.
+4. **Passes the checks? Delivers?** A provider saying "verified" is noted and ignored. The
+   address must pass the shared checks, then BounceBan must say it delivers. BounceBan was
+   chosen because it can tell real addresses apart on catch-all domains. An empty answer is
+   retried once before it counts as the tool being down. If not, try the next provider.
+5. **Any tool down?** If a tool could not be reached, nothing is changed and the result is an
+   error, never a demotion. Otherwise: a do-not-contact contact stays do-not-contact; an
+   address the team vouched for is kept; an address already on the person's own company
+   domain is checked by BounceBan (delivers = saved, fails = unreachable, unsure = kept);
+   everyone else is marked unreachable (tier D) with their previous tier saved, so a later
+   good address restores it.
 
 More detail: [docs/architecture.md](docs/architecture.md).
 
