@@ -13,8 +13,8 @@ honest label, not a guess.
 
 ## What this does
 
-- **Asks providers in cost order:** free-on-a-miss providers first, the per-call provider last
-  (Reverse Contact, then Hunter, then Prospeo via AnyAPI).
+- **Asks providers in billing order:** free-on-a-miss tools first, the per-call tool last
+  (Reverse Contact, then Hunter, then Prospeo via AnyAPI), all through one Monid gateway key.
 - **Checks every candidate** with shared guards (names the person, belongs to the current
   company, no free-mail, no URL shorteners, no role mailboxes), then an independent
   deliverability verifier (BounceBan). The first deliverable address wins.
@@ -31,10 +31,10 @@ honest label, not a guess.
 flowchart LR
     C[Contact] --> M{Stale address?}
     M -->|yes: refuse old domain| D
-    M -->|no| D[Domain of CURRENT company]
+    M -->|no| D[Domain of CURRENT company<br/>stored, work email, or Serper search]
     D --> P1[Reverse Contact<br/>free on miss] --> P2[Hunter<br/>free on miss] --> P3[Prospeo via AnyAPI<br/>billed per call]
     P1 & P2 & P3 -->|candidate| G{Guards}
-    G -->|pass| V{BounceBan}
+    G -->|pass| V{BounceBan<br/>billed per call}
     V -->|good| OK[Write address,<br/>rotate older ones]
     V -->|bad / risky| NEXT[next provider]
     P3 -->|nothing verified| F{Fallback}
@@ -45,13 +45,15 @@ flowchart LR
 
 1. **Mode.** If the stored address sits on the domain of an ended job, run in stale mode and
    refuse that domain, even if it is still deliverable.
-2. **Domain.** Use a company domain only if it belongs to the current company. A two-letter
-   domain counts only if it is the company's initials.
-3. **Providers.** Sorted by billing model, then cost. Each returns a candidate, a miss or an
-   outage.
-4. **Guards, then verifier.** A provider saying "verified" is logged and ignored. Only the
-   verifier's "good" wins.
-5. **Fallback.** Do-not-contact wins; an operator-vouched address or an address on the
+2. **Domain.** The stored company domain if it agrees with the company name, else the work-email
+   domain, else a Serper (Google) search on the company name. A two-letter domain counts only
+   if it is the company's initials.
+3. **Providers.** Sorted by billing model. All four tools (three finders plus the verifier) are
+   called through the Monid gateway with one key. Each returns a candidate, a miss or an outage.
+4. **Guards, then verifier.** A provider saying "verified" is logged and ignored. Only
+   BounceBan's "good" wins; it was chosen because it resolves catch-all domains.
+5. **Fallback.** If any tool was unreachable, nothing is written and the status is "error",
+   never a demotion. Otherwise: do-not-contact wins; an operator-vouched address or an address on the
    person's own company domain is kept; everything else goes to tier D with its previous tier
    saved, and a later verified address restores it.
 
@@ -72,16 +74,17 @@ domain left over from a previous job. No production figures are published here.
 pip install -e . && python examples/run_demo.py
 ```
 
-Sample output (synthetic data, fake example costs):
+Sample output (synthetic data, mock adapters; no prices, only issued and billed call counts):
 
 ```
-Provider order (cheapest on a miss first): reverse_contact -> hunter -> prospeo_anyapi | verifier: bounceban
+Mock adapters (no keys, no network). Order: free on a miss first, per-call last:
+  reverse_contact [free_on_miss] -> hunter [free_on_miss] -> prospeo_anyapi [per_call] | verifier: bounceban [per_call] | domain bootstrap: serper
 
 id   scenario                                                 tier  result     detail
 --------------------------------------------------------------------------------------------------------------
 c01  first provider hits                                      A     verified   via reverse_contact
 c02  second provider hits                                     B     verified   via hunter
-c03  only the per-call provider hits                          B     verified   via prospeo_anyapi
+c03  domain via Serper; only per-call provider hits           B     verified   via prospeo_anyapi
 c04  provider returns a former employer's address as verified A     verified   via hunter
 c05  role mailbox rejected                                    B     verified   via hunter
 c06  stored company domain is a URL shortener                 B     verified   via reverse_contact
@@ -103,7 +106,7 @@ Attempt trace for c04 (provider returns a former employer's address as verified)
 
 Attempt trace for c08 (stale address, new one found):
   - stale_mode(old=wk.example, left=Whitfield & Kerr)
-  - no_domain(name-keyed steps rely on the profile URL)
+  - domain_from_serper(hollisgroup.example)
   - reverse_contact=rejected:stale_domain_refused(bradley.george@wk.example, provider said verified)
   - hunter=found(bradley.george@hollisgroup.example); bounceban=good
 
@@ -116,18 +119,20 @@ Attempt trace for c13 (a provider is down):
 A client's email to c01 bounces:
   tier A -> D, saved tier A for recovery
 
-Cost by stage and provider (fake example units):
-  enrichment   bounceban        calls= 9  cost=0.045
-  enrichment   hunter           calls=10  cost=0.080
-  enrichment   prospeo_anyapi   calls= 6  cost=0.300
-  enrichment   reverse_contact  calls=14  cost=0.070
-  stale_check  bounceban        calls= 1  cost=0.005
-  stale_check  hunter           calls= 2  cost=0.020
-  stale_check  prospeo_anyapi   calls= 1  cost=0.050
-  stale_check  reverse_contact  calls= 2  cost=0.020
-  total=0.590  (day 2026-03-02: 0.495, day 2026-03-03: 0.095)
+Calls by stage and tool (issued / billed under each tool's billing model):
+  enrichment   bounceban        issued= 9  billed= 9
+  enrichment   hunter           issued=10  billed= 4
+  enrichment   prospeo_anyapi   issued= 6  billed= 6
+  enrichment   reverse_contact  issued=14  billed= 7
+  enrichment   serper           issued= 3  billed= 3
+  stale_check  bounceban        issued= 1  billed= 1
+  stale_check  hunter           issued= 2  billed= 1
+  stale_check  prospeo_anyapi   issued= 1  billed= 1
+  stale_check  reverse_contact  issued= 2  billed= 2
+  stale_check  serper           issued= 2  billed= 2
+  billed calls: day 2026-03-02 = 29, day 2026-03-03 = 7
 
-Demo output: 11 verified, 2 moved to unreachable, 12 cost rows for 17 contacts.
+Demo output: 11 verified, 2 moved to unreachable, 14 meter rows for 17 contacts.
 ```
 
 Regenerate the fixtures with `python scripts/make_sample_data.py` and run the tests with
@@ -135,8 +140,8 @@ Regenerate the fixtures with `python scripts/make_sample_data.py` and run the te
 
 ## Design decisions
 
-- **Order by what a miss costs, not by hit rate.** Free-on-miss providers go first, so a
-  contact they can answer never reaches the per-call one. Costs some latency per contact.
+- **Order by what a miss costs, not by hit rate.** Free-on-miss tools go first, so a contact
+  they can answer never reaches the per-call one. Adds some latency per contact.
   ([decision 1](docs/decisions.md#1-order-providers-by-what-a-miss-costs-not-by-hit-rate))
 - **Never trust a provider's "verified"; short domains need evidence.** One verifier call per
   candidate, and a real short domain that is not the company's initials is rejected. A wrong
@@ -148,14 +153,15 @@ Regenerate the fixtures with `python scripts/make_sample_data.py` and run the te
 
 ## What I'd do next
 
-- Add a company-domain lookup step (search the company name) for contacts with no usable
-  domain, so name-keyed providers have something to work with.
-- Learn the provider order per segment from the cost log, instead of a fixed billing-model sort.
+- Check whether the Serper bootstrap result is really the company's site (not a reseller or
+  a namesake) before trusting it for name-plus-domain lookups.
+- Learn the provider order per segment from the call log, instead of a fixed billing-model sort.
 - Re-check kept own-domain addresses on a schedule with the verifier, rather than waiting for a
   bounce.
 
 ## Stack
 
-Python 3.9+, standard library only (`sqlite3` for the cost log). Provider interfaces for Reverse
-Contact, Hunter, Prospeo via AnyAPI and BounceBan, with mock adapters for the demo and tests.
-pytest, ruff, Faker for synthetic data.
+Python 3.9+, standard library only (`sqlite3` for the call log, `urllib` for the real adapters).
+Monid gateway in front of Reverse Contact, Hunter, Prospeo via AnyAPI and BounceBan; Serper for
+the company-domain bootstrap. Mock adapters are the default for the demo and tests. pytest,
+ruff, Faker for synthetic data.
