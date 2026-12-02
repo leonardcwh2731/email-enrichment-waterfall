@@ -7,17 +7,17 @@ flowchart TD
     M -->|operator-vouched address| V{Operator asked to re-check<br/>and address no longer fits?}
     V -->|no| K0[Keep vouched address, no calls]
     V -->|yes| D
-    M -->|normal| D[Resolve a domain that belongs to the CURRENT company]
+    M -->|normal| D[Domain of the CURRENT company:<br/>stored domain, then work-email domain,<br/>then Serper search on the company name]
     S --> D
-    D --> F1[Reverse Contact<br/>free on a miss]
+    D --> F1[Reverse Contact via Monid<br/>free on a miss]
     F1 -->|candidate| G
-    F1 -->|miss / outage| F2[Hunter<br/>free on a miss]
+    F1 -->|miss / outage| F2[Hunter via Monid<br/>free on a miss]
     F2 -->|candidate| G
-    F2 -->|miss / outage| F3[Prospeo via AnyAPI<br/>billed every call]
+    F2 -->|miss / outage| F3[Prospeo via AnyAPI, through Monid<br/>billed every call]
     F3 -->|candidate| G
     G{Guards: no shortener, no free-mail,<br/>current company domain, names the person}
     G -->|rejected| NEXT[Next provider]
-    G -->|passes| BV{BounceBan verifier}
+    G -->|passes| BV{BounceBan via AnyAPI, through Monid<br/>billed every call}
     BV -->|good| W[Write address, rotate older ones,<br/>restore saved tier if unreachable]
     BV -->|bad / risky| NEXT
     F3 -->|nothing verified| R{Any outage?}
@@ -28,10 +28,11 @@ flowchart TD
     FB -->|stored address on own company domain| E3[Kept as verified manual]
     FB -->|otherwise| E4[Unreachable tier D,<br/>previous tier saved]
     BOUNCE[Client's email bounced] --> E4
-    METER[(Cost meter<br/>client, provider, operation, run, day, stage)]
+    METER[(Call meter: issued + billed<br/>client, provider, operation, run, day, stage)]
     F1 -.-> METER
     F2 -.-> METER
     F3 -.-> METER
+    D -.-> METER
     BV -.-> METER
 ```
 
@@ -44,20 +45,27 @@ flowchart TD
    address (`verified (manual)`) is skipped with no calls unless the operator asks for a
    re-check and the address no longer fits the current company.
 2. **Domain.** The stored company domain is used only if it belongs to the current company and
-   is not a URL shortener. Next choice: the work-email domain, under the same tests. If neither
-   passes, name-keyed lookups still run on the profile URL.
-3. **Providers.** `order_finders` sorts by billing model, then cost: providers that charge only
-   on a hit come first, the per-call provider last. Each provider returns a candidate, a miss,
+   is not a URL shortener. Next choice: the work-email domain, under the same tests. Last: a
+   Serper (Google) search on the company name, accepted only if the result passes the same
+   tests, and saved back to the record. With no domain, the LinkedIn-keyed lookups still run.
+3. **Providers.** `order_finders` sorts by billing model: tools that charge only on a hit come
+   first, the per-call tool last (production order breaks ties). All four email tools are
+   reached through one gateway, Monid, with one key. Reverse Contact gets the LinkedIn URL,
+   name and domain; Hunter gets name, domain and LinkedIn handle; Prospeo via AnyAPI gets the
+   LinkedIn URL. Inside a gateway run, a provider 404 is a miss; a 429, 5xx or missing status
+   is an outage. Each provider returns a candidate, a miss,
    or an outage.
 4. **Guards** (`guards.candidate_rejection`) run on every candidate before any verification
    spend. A provider saying "verified" is recorded in the trace and ignored.
-5. **Verifier.** Only a `good` verdict wins. `bad` and `risky` fall through to the next provider.
+5. **Verifier.** BounceBan, chosen because it resolves catch-all domains instead of accepting
+   every address on them. Only a `good` verdict wins; an unrecognised verdict is an outage. `bad` and `risky` fall through to the next provider.
 6. **Fallback.** An outage anywhere means "we could not ask", not "nothing exists", so nothing
    is written. Otherwise the fallback order is: do-not-contact wins; an operator re-check keeps
    the vouched address; a stored address on the company's own domain is kept; everything else
    moves to the unreachable tier with the previous tier saved in `intended_tier`.
-7. **Metering.** Every request is counted when it is issued. Cost is added by billing model:
-   free-on-miss providers only on a hit, per-call providers always. Rows are keyed by
+7. **Metering.** Every request is counted when it is issued. A billed call is added by billing
+   model: free-on-miss tools only on a hit, per-call tools always. Prices are applied outside
+   this repo; none are stored. Rows are keyed by
    `(client, provider, operation, run, day, stage)`.
 
 ## Modules
@@ -66,9 +74,12 @@ flowchart TD
 |---|---|
 | `models.py` | `Contact`, `Position`, `FinderResult`, `VerifyResult`, `Outcome`, status constants |
 | `guards.py` | Domain normalising, shortener/free-mail lists, company match, name match |
-| `providers.py` | `EmailFinder` / `Verifier` protocols, mock adapters, example pricing, ordering |
+| `providers.py` | `EmailFinder` / `Verifier` / `DomainLookup` protocols, mocks (the default), billing models, ordering |
+| `adapters/monid.py` | Monid gateway: one key, start a run, poll to completion, read the provider status |
+| `adapters/reverse_contact.py`, `hunter.py`, `prospeo_anyapi.py`, `bounceban.py` | Real request shapes for each tool, through Monid |
+| `adapters/serper.py` | Company-domain bootstrap via the Serper Google search API |
 | `waterfall.py` | `Waterfall` orchestration, `ContactStore`, address rotation |
 | `stale.py` | Stale-address detection and the corporate-family judge protocol |
 | `tiers.py` | Unreachable, bounce and recovery tier changes |
-| `costs.py` | SQLite cost meter with nested stage scopes |
+| `costs.py` | SQLite call meter (issued and billed) with nested stage scopes |
 | `fixtures.py` | Loads `data/sample/` into contacts and mock providers |

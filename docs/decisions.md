@@ -5,8 +5,8 @@
 Providers bill differently. Some charge only when they return an address; one charges every
 request. Asking the free-on-miss providers first means a contact they can answer never reaches
 the per-call provider, and a contact they cannot answer costs nothing extra. The order is
-computed from each provider's declared billing model and cost, so adding a provider does not
-mean hand-editing a list.
+computed from each provider's declared billing model, so adding a provider means declaring how
+it bills, not hand-editing a list.
 
 **Trade-off:** a slower or lower-coverage free provider can run before a better paid one. That
 adds latency per contact. For a nightly batch, latency is cheaper than spend.
@@ -58,8 +58,18 @@ unreachable through the same rule, so the error corrects itself on the first fai
 ## 6. Meter on issue, keyed down to the day and stage
 
 The meter counts a call when it is issued, before the response, so a request that errors is
-still on the books. Rows are keyed by client, provider, operation, run, day and stage. A
+still on the books. It separately counts the calls each tool's billing model would charge. Rows are keyed by client, provider, operation, run, day and stage. A
 preview and a real send are different stages, so "what did delivery cost" stays answerable.
 
 **Trade-off:** more rows than a single running total. SQLite or Postgres handles that easily,
 and windowed reports become one `WHERE` clause.
+
+## 7. One gateway for four tools
+
+Reverse Contact, Hunter, Prospeo (via AnyAPI) and BounceBan are all called through Monid. One
+key, one request shape, one place to handle polling and errors. The gateway passes the
+provider's own HTTP status through, so the adapters read it instead of raising: a 404 is a
+normal "no match", not an error.
+
+**Trade-off:** the gateway is a single point of failure. That is why an outage writes nothing
+(decision 4): when the gateway is down, every contact stays exactly as it was.
