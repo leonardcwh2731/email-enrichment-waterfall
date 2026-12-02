@@ -28,7 +28,7 @@
   {
     "id": "c03",
     "client_id": "client-a",
-    "scenario": "only the per-call provider hits",
+    "scenario": "domain via Serper; only per-call provider hits",
     "full_name": "Patrick Cooper",
     "company_name": "Tidewater Labs",
     "company_domain": "",

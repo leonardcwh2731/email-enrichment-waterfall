@@ -14,14 +14,15 @@ TRACE = ("c04", "c08", "c13")
 
 
 def main() -> None:
-    contacts, scenarios, finders, verifier, judge = load()
+    contacts, scenarios, finders, verifier, judge, lookup = load()
     store = ContactStore(contacts)
     meter = CostMeter(today=date(2026, 3, 2))
     meter.run_id = "demo-run-1"
-    wf = Waterfall(store, finders, verifier, meter, judge=judge)
+    wf = Waterfall(store, finders, verifier, meter, judge=judge, domain_lookup=lookup)
 
-    print("Provider order (cheapest on a miss first):",
-          " -> ".join(f.name for f in wf.finders), f"| verifier: {verifier.name}\n")
+    print("Mock adapters (no keys, no network). Order: free on a miss first, per-call last:")
+    print("  " + " -> ".join(f"{f.name} [{f.billing}]" for f in wf.finders),
+          f"| verifier: {verifier.name} [{verifier.billing}] | domain bootstrap: {lookup.name}\n")
 
     outcomes = {}
     with meter.stage_scope("enrichment"):
@@ -56,17 +57,17 @@ def main() -> None:
     print(f"  tier A -> {changes.get('tier')}, saved tier {store.get('c01').intended_tier} "
           f"for recovery")
 
-    print("\nCost by stage and provider (fake example units):")
+    print("\nCalls by stage and tool (issued / billed under each tool's billing model):")
     for stage in ("enrichment", "stale_check"):
         for provider, v in sorted(meter.breakdown(stage_prefix=stage).items()):
-            print(f"  {stage:<12} {provider:<16} calls={int(v['calls']):>2}  cost={v['cost']:.3f}")
-    print(f"  total={meter.total():.3f}  (day 2026-03-02: {meter.total(day='2026-03-02'):.3f}, "
-          f"day 2026-03-03: {meter.total(day='2026-03-03'):.3f})")
+            print(f"  {stage:<12} {provider:<16} issued={v['calls']:>2}  billed={v['billed']:>2}")
+    print(f"  billed calls: day 2026-03-02 = {meter.billed_total(day='2026-03-02')}, "
+          f"day 2026-03-03 = {meter.billed_total(day='2026-03-03')}")
 
     verified = sum(1 for o in outcomes.values() if o and o.status == "verified")
     unreachable = sum(1 for o in outcomes.values() if o and o.tier_after == "D")
     print(f"\nDemo output: {verified} verified, {unreachable} moved to unreachable, "
-          f"{len(meter.rows())} cost rows for {len(store.all())} contacts.")
+          f"{len(meter.rows())} meter rows for {len(store.all())} contacts.")
 
 
 if __name__ == "__main__":

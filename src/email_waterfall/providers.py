@@ -1,16 +1,15 @@
 """Provider interfaces and mock adapters.
 
-Each finder declares how it bills, because billing decides its place in the waterfall:
+Each tool declares how it bills, because billing decides its place in the waterfall:
   * FREE_ON_MISS  - charged only when it returns an address, so it is cheap to ask first;
   * PER_CALL      - charged on every request, hit or miss, so it is asked last.
 
-The demo and the tests use the mock adapters, which read fixture data. A real adapter
-would implement the same Protocol and read its key from the environment.
+The demo and the tests use the mock adapters, which read fixture data. The real adapters in
+`email_waterfall.adapters` implement the same Protocols and read their keys from the environment.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Dict, Mapping, Optional
 
 try:  # Python 3.8+ has Protocol in typing
@@ -23,29 +22,23 @@ from email_waterfall.models import Contact, FinderResult, VerifyResult
 FREE_ON_MISS = "free_on_miss"
 PER_CALL = "per_call"
 
-
-@dataclass(frozen=True)
-class Pricing:
-    """How a provider charges. Costs here are fake example values, not real prices."""
-
-    billing: str
-    example_cost: float
-
-
-# example values: fake costs in made-up units, only their ORDER matters to the demo.
-EXAMPLE_PRICING: Dict[str, Pricing] = {
-    "reverse_contact": Pricing(FREE_ON_MISS, 0.010),
-    "hunter": Pricing(FREE_ON_MISS, 0.020),
-    "prospeo_anyapi": Pricing(PER_CALL, 0.050),
-    "bounceban": Pricing(PER_CALL, 0.005),
+# Billing model of each production tool. No prices are published, only how each one bills.
+BILLING: Dict[str, str] = {
+    "reverse_contact": FREE_ON_MISS,
+    "hunter": FREE_ON_MISS,
+    "prospeo_anyapi": PER_CALL,
+    "bounceban": PER_CALL,
 }
+
+# Tie-break inside a billing group: the production order.
+PRODUCTION_ORDER = ("reverse_contact", "hunter", "prospeo_anyapi")
 
 
 class EmailFinder(Protocol):
     """Finds a candidate address for one contact."""
 
     name: str
-    pricing: Pricing
+    billing: str
 
     def find(self, contact: Contact, domain: str) -> FinderResult:
         """Return a candidate address, a miss, or an outage."""
@@ -56,10 +49,20 @@ class Verifier(Protocol):
     """Checks whether an address is deliverable."""
 
     name: str
-    pricing: Pricing
+    billing: str
 
     def verify(self, email: str) -> VerifyResult:
         """Return 'good', 'bad', 'risky', or an outage."""
+        ...
+
+
+class DomainLookup(Protocol):
+    """Finds a company's own web domain from its name (the bootstrap step)."""
+
+    name: str
+
+    def find_domain(self, company_name: str) -> str:
+        """Return a bare host, or '' when nothing usable was found."""
         ...
 
 
@@ -67,9 +70,9 @@ class MockFinder:
     """Finder backed by fixtures: {contact_id: {"email": ..., "outage": bool, ...}}."""
 
     def __init__(self, name: str, responses: Mapping[str, Mapping[str, object]],
-                 pricing: Optional[Pricing] = None) -> None:
+                 billing: Optional[str] = None) -> None:
         self.name = name
-        self.pricing = pricing or EXAMPLE_PRICING[name]
+        self.billing = billing or BILLING[name]
         self._responses = dict(responses)
         self.calls = 0
 
@@ -88,10 +91,9 @@ class MockFinder:
 class MockVerifier:
     """Verifier backed by fixtures: {email: "good" | "bad" | "risky" | "outage"}."""
 
-    def __init__(self, verdicts: Mapping[str, str], name: str = "bounceban",
-                 pricing: Optional[Pricing] = None) -> None:
+    def __init__(self, verdicts: Mapping[str, str], name: str = "bounceban") -> None:
         self.name = name
-        self.pricing = pricing or EXAMPLE_PRICING[name]
+        self.billing = BILLING.get(name, PER_CALL)
         self._verdicts = {k.lower(): v for k, v in verdicts.items()}
         self.calls = 0
 
@@ -104,9 +106,29 @@ class MockVerifier:
         return VerifyResult(status=verdict, score=95 if verdict == "good" else 0)
 
 
-def order_finders(finders):
-    """Sort finders cheapest-on-miss first: free-on-miss before per-call, then by cost.
+class MockDomainLookup:
+    """Domain lookup backed by fixtures: {company name: domain}."""
 
-    With the example pricing this gives Reverse Contact -> Hunter -> Prospeo.
+    name = "serper"
+
+    def __init__(self, domains: Optional[Mapping[str, str]] = None) -> None:
+        self._domains = {k.lower(): v for k, v in (domains or {}).items()}
+        self.calls = 0
+
+    def find_domain(self, company_name: str) -> str:
+        """Return the fixture domain for this company, or ''."""
+        self.calls += 1
+        return self._domains.get(company_name.lower(), "")
+
+
+def order_finders(finders):
+    """Free-on-a-miss finders first, per-call finders last; production order breaks ties.
+
+    This gives Reverse Contact -> Hunter -> Prospeo via AnyAPI.
     """
-    return sorted(finders, key=lambda f: (f.pricing.billing == PER_CALL, f.pricing.example_cost))
+    def rank(f):
+        known = f.name in PRODUCTION_ORDER
+        pos = PRODUCTION_ORDER.index(f.name) if known else len(PRODUCTION_ORDER)
+        return (f.billing == PER_CALL, pos)
+
+    return sorted(finders, key=rank)

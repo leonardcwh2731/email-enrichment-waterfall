@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Dict, List, Tuple
 
 from email_waterfall.models import Contact, Position
-from email_waterfall.providers import MockFinder, MockVerifier
+from email_waterfall.providers import MockDomainLookup, MockFinder, MockVerifier
 from email_waterfall.stale import MockFamilyJudge
 
 DEFAULT_DIR = Path(__file__).resolve().parents[2] / "data" / "sample"
@@ -38,8 +38,8 @@ def contact_from_dict(row: Dict[str, object]) -> Contact:
 
 
 def load(directory: Path = DEFAULT_DIR) -> Tuple[List[Contact], Dict[str, str], List[MockFinder],
-                                                MockVerifier, MockFamilyJudge]:
-    """Return (contacts, scenario label per id, finders, verifier, judge)."""
+                                                MockVerifier, MockFamilyJudge, MockDomainLookup]:
+    """Return (contacts, scenario label per id, finders, verifier, judge, domain lookup)."""
     rows = _read(directory, "contacts.json")
     contacts = [contact_from_dict(r) for r in rows]
     scenarios = {str(r["id"]): str(r.get("scenario") or "") for r in rows}
@@ -47,4 +47,5 @@ def load(directory: Path = DEFAULT_DIR) -> Tuple[List[Contact], Dict[str, str], 
     finders = [MockFinder(name, answers) for name, answers in responses.items()]
     verifier = MockVerifier(_read(directory, "verifier_verdicts.json"))
     judge = MockFamilyJudge(_read(directory, "corporate_families.json")["families"])
-    return contacts, scenarios, finders, verifier, judge
+    lookup = MockDomainLookup(_read(directory, "search_domains.json"))
+    return contacts, scenarios, finders, verifier, judge, lookup

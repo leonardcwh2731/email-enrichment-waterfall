@@ -1,4 +1,7 @@
-"""Per-client, per-day, per-stage cost metering in SQLite.
+"""Per-client, per-day, per-stage call metering in SQLite.
+
+Each row counts calls ISSUED and calls BILLED (by the tool's billing model). Prices are applied
+outside this module, so no rate is stored here.
 
 Two rules learned in production:
   * Meter on ISSUE, not on success. A request that errors may still be billed, and a
@@ -25,14 +28,14 @@ CREATE TABLE IF NOT EXISTS api_call_log (
     day        TEXT NOT NULL,
     stage      TEXT NOT NULL,
     calls      INTEGER NOT NULL DEFAULT 0,
-    cost       REAL NOT NULL DEFAULT 0,
+    billed     INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (client, provider, operation, run_id, day, stage)
 )
 """
 
 
 class CostMeter:
-    """Records every provider call into one row per bucket."""
+    """Records every tool call (issued and billed) into one row per bucket."""
 
     def __init__(self, path: str = ":memory:", today: Optional[date] = None) -> None:
         self._db = sqlite3.connect(path)
@@ -63,29 +66,29 @@ class CostMeter:
         finally:
             self.stage = previous
 
-    def log(self, provider: str, operation: str, cost: float, calls: int = 1) -> None:
-        """Add calls and cost to the current bucket (upsert on the full key)."""
+    def log(self, provider: str, operation: str, calls: int = 1, billed: int = 0) -> None:
+        """Add issued and billed calls to the current bucket (upsert on the full key)."""
         key = (self.client, provider, operation, self.run_id, self._day(), self.stage)
         self._db.execute(
             "INSERT INTO api_call_log VALUES (?,?,?,?,?,?,?,?) "
             "ON CONFLICT(client, provider, operation, run_id, day, stage) DO UPDATE SET "
-            "calls = calls + excluded.calls, cost = cost + excluded.cost",
-            (*key, calls, cost),
+            "calls = calls + excluded.calls, billed = billed + excluded.billed",
+            (*key, calls, billed),
         )
         self._db.commit()
 
     def rows(self) -> List[Dict[str, object]]:
         """Every bucket, for reports and tests."""
         cur = self._db.execute(
-            "SELECT client, provider, operation, run_id, day, stage, calls, cost "
+            "SELECT client, provider, operation, run_id, day, stage, calls, billed "
             "FROM api_call_log ORDER BY day, client, stage, provider")
         cols = [c[0] for c in cur.description]
         return [dict(zip(cols, r)) for r in cur.fetchall()]
 
     def breakdown(self, client: Optional[str] = None, day: Optional[str] = None,
-                  stage_prefix: str = "") -> Dict[str, Dict[str, float]]:
-        """Calls and cost per provider, filtered by client, day and stage prefix."""
-        out: Dict[str, Dict[str, float]] = {}
+                  stage_prefix: str = "") -> Dict[str, Dict[str, int]]:
+        """Issued and billed calls per provider, filtered by client, day and stage prefix."""
+        out: Dict[str, Dict[str, int]] = {}
         for r in self.rows():
             if client and r["client"] != client:
                 continue
@@ -93,11 +96,11 @@ class CostMeter:
                 continue
             if stage_prefix and not str(r["stage"]).startswith(stage_prefix):
                 continue
-            slot = out.setdefault(str(r["provider"]), {"calls": 0, "cost": 0.0})
+            slot = out.setdefault(str(r["provider"]), {"calls": 0, "billed": 0})
             slot["calls"] += int(r["calls"])
-            slot["cost"] += float(r["cost"])
+            slot["billed"] += int(r["billed"])
         return out
 
-    def total(self, **filters: str) -> float:
-        """Total cost for the same filters as `breakdown`."""
-        return round(sum(v["cost"] for v in self.breakdown(**filters).values()), 6)
+    def billed_total(self, **filters: str) -> int:
+        """Total billed calls for the same filters as `breakdown`."""
+        return sum(v["billed"] for v in self.breakdown(**filters).values())

@@ -57,7 +57,8 @@ def main() -> None:
     answer("hunter", "c02", f"{local}@northwindmedia.example")
     verdicts[f"{local}@northwindmedia.example"] = "good"
 
-    local, _ = add("c03", "only the per-call provider hits", "Tidewater Labs", "")
+    local, _ = add("c03", "domain via Serper; only per-call provider hits",
+                   "Tidewater Labs", "")
     answer("prospeo_anyapi", "c03", f"{local}@tidewaterlabs.example")
     verdicts[f"{local}@tidewaterlabs.example"] = "good"
 
@@ -142,6 +143,10 @@ def main() -> None:
     verdicts[f"{local}@northwindmedia.example"] = "good"
 
     families = [["Harbor & Finch", "Copperleaf Retail"]]
+    # What a Google search (Serper) returns for companies with no usable stored domain.
+    search_domains = {"Tidewater Labs": "tidewaterlabs.example",
+                      "Hollis Group": "hollisgroup.example",
+                      "Brightline Health": "brightlinehealth.example"}
 
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "contacts.json").write_text(json.dumps(contacts, indent=2) + "\n")
@@ -149,6 +154,7 @@ def main() -> None:
     (OUT / "verifier_verdicts.json").write_text(json.dumps(verdicts, indent=2) + "\n")
     (OUT / "corporate_families.json").write_text(json.dumps({"families": families}, indent=2)
                                                  + "\n")
+    (OUT / "search_domains.json").write_text(json.dumps(search_domains, indent=2) + "\n")
     print(f"wrote {len(contacts)} contacts to {OUT}")
 
 

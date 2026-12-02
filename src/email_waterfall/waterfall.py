@@ -3,7 +3,8 @@
 Per contact:
   1. Decide the mode: normal, stale (the stored address is at a former employer), or an
      operator re-check of an address they vouched for.
-  2. Resolve a company domain that belongs to the CURRENT company.
+  2. Resolve a company domain that belongs to the CURRENT company: the stored domain, then the
+     work-email domain, then a Serper (Google) search on the company name.
   3. Ask each finder, cheapest-on-miss first. Every candidate passes the shared guards,
      then the deliverability verifier. The first "good" address wins.
   4. If nothing verified: an outage writes nothing; otherwise apply the honest fallback
@@ -37,7 +38,13 @@ from email_waterfall.models import (
     Contact,
     Outcome,
 )
-from email_waterfall.providers import PER_CALL, EmailFinder, Verifier, order_finders
+from email_waterfall.providers import (
+    PER_CALL,
+    DomainLookup,
+    EmailFinder,
+    Verifier,
+    order_finders,
+)
 from email_waterfall.stale import FamilyJudge, stale_former_employer
 
 
@@ -82,21 +89,23 @@ class Waterfall:
     """Runs the email waterfall against a store, metering every call."""
 
     def __init__(self, store: ContactStore, finders: Iterable[EmailFinder], verifier: Verifier,
-                 meter: CostMeter, judge: Optional[FamilyJudge] = None) -> None:
+                 meter: CostMeter, judge: Optional[FamilyJudge] = None,
+                 domain_lookup: Optional[DomainLookup] = None) -> None:
         self.store = store
         self.finders = order_finders(list(finders))
         self.verifier = verifier
         self.meter = meter
         self.judge = judge
+        self.domain_lookup = domain_lookup
 
     # ── metering ────────────────────────────────────────────────────────────
     def _issue(self, provider: str, operation: str) -> None:
         """Count the call BEFORE it is made, so an error is still on the books."""
-        self.meter.log(provider, operation, cost=0.0, calls=1)
+        self.meter.log(provider, operation, calls=1)
 
-    def _charge(self, provider: str, operation: str, amount: float) -> None:
-        if amount:
-            self.meter.log(provider, operation, cost=amount, calls=0)
+    def _bill(self, provider: str, operation: str, billed: bool) -> None:
+        if billed:
+            self.meter.log(provider, operation, calls=0, billed=1)
 
     # ── public entry points ────────────────────────────────────────────────
     def check_stale_and_fix(self, contact_id: str) -> Optional[Outcome]:
@@ -167,7 +176,18 @@ class Waterfall:
                 and domain_belongs_to_company(email_dom, contact.company_name)):
             out.attempts.append(f"domain_from_work_email({email_dom})")
             return email_dom
-        out.attempts.append("no_domain(name-keyed steps rely on the profile URL)")
+        if self.domain_lookup is not None and contact.company_name:
+            name = self.domain_lookup.name
+            self._issue(name, "find_domain")
+            self._bill(name, "find_domain", True)
+            found = normalize_domain(self.domain_lookup.find_domain(contact.company_name))
+            if (found and found != refused and not is_shortener(found) and not is_free_mail(found)
+                    and domain_belongs_to_company(found, contact.company_name)):
+                out.attempts.append(f"domain_from_{name}({found})")
+                self.store.update(contact.id, {"company_domain": found})
+                return found
+            out.attempts.append(f"domain_from_{name}=none")
+        out.attempts.append("no_domain(LinkedIn-keyed steps still run)")
         return ""
 
     def _run_steps(self, contact: Contact, domain: str, refused: str,
@@ -179,8 +199,7 @@ class Waterfall:
             step = finder.name
             self._issue(step, "find_email")
             found = finder.find(contact, domain)
-            billed = finder.pricing.billing == PER_CALL or bool(found.email)
-            self._charge(step, "find_email", finder.pricing.example_cost if billed else 0.0)
+            self._bill(step, "find_email", finder.billing == PER_CALL or bool(found.email))
             if found.outage:
                 outage = True
                 out.attempts.append(f"{step}=outage({found.reason})")
@@ -209,7 +228,7 @@ class Waterfall:
         name = self.verifier.name
         self._issue(name, "verify")
         verdict = self.verifier.verify(email)
-        self._charge(name, "verify", self.verifier.pricing.example_cost)
+        self._bill(name, "verify", self.verifier.billing == PER_CALL)
         if verdict.outage:
             out.attempts.append(f"{step}=found({email}); {name}=outage")
             return False, True

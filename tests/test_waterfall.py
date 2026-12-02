@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from email_waterfall.models import VERIFIED_MANUAL, Contact
-from email_waterfall.providers import EXAMPLE_PRICING, PER_CALL, MockFinder, order_finders
+from email_waterfall.providers import BILLING, PER_CALL, MockDomainLookup, MockFinder, order_finders
 
 GOOD = "dana.okafor@acmestudio.example"
 
@@ -10,7 +10,7 @@ def test_order_is_free_on_miss_first_then_per_call():
     finders = [MockFinder(n, {}) for n in ("prospeo_anyapi", "hunter", "reverse_contact")]
     assert [f.name for f in order_finders(finders)] == [
         "reverse_contact", "hunter", "prospeo_anyapi"]
-    assert EXAMPLE_PRICING["prospeo_anyapi"].billing == PER_CALL
+    assert BILLING["prospeo_anyapi"] == PER_CALL
 
 
 def test_first_good_address_wins_and_later_steps_are_not_asked(make_wf, contact):
@@ -119,3 +119,21 @@ def test_recovery_restores_saved_tier(make_wf, contact):
     wf, store, _ = make_wf(contact, {"reverse_contact": {"email": GOOD}}, {GOOD: "good"})
     wf.enrich("x1")
     assert store.get("x1").tier == "B" and store.get("x1").intended_tier == ""
+
+
+def test_serper_bootstrap_used_only_when_no_domain_fits(make_wf):
+    c = Contact(id="x1", client_id="c", full_name="Dana Okafor", company_name="Acme Studio",
+                company_domain="bluepeak.example", tier="B")
+    wf, store, meter = make_wf(c, {"hunter": {"email": GOOD}}, {GOOD: "good"})
+    wf.domain_lookup = MockDomainLookup({"Acme Studio": "acmestudio.example"})
+    out = wf.enrich("x1")
+    assert "domain_from_serper(acmestudio.example)" in out.attempts
+    assert store.get("x1").company_domain == "acmestudio.example"
+    assert meter.breakdown()["serper"]["calls"] == 1
+
+
+def test_serper_result_for_another_company_is_ignored(make_wf, contact):
+    contact.company_domain = ""
+    wf, _, _ = make_wf(contact)
+    wf.domain_lookup = MockDomainLookup({"Acme Studio": "bluepeak.example"})
+    assert "domain_from_serper=none" in wf.enrich("x1").attempts
