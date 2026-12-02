@@ -1,0 +1,65 @@
+# Design decisions
+
+## 1. Order providers by what a miss costs, not by hit rate
+
+Providers bill differently. Some charge only when they return an address; one charges every
+request. Asking the free-on-miss providers first means a contact they can answer never reaches
+the per-call provider, and a contact they cannot answer costs nothing extra. The order is
+computed from each provider's declared billing model and cost, so adding a provider does not
+mean hand-editing a list.
+
+**Trade-off:** a slower or lower-coverage free provider can run before a better paid one. That
+adds latency per contact. For a nightly batch, latency is cheaper than spend.
+
+## 2. Never trust a provider's own "verified"
+
+Every candidate goes through the same guards and then one independent verifier, whatever its
+source claims. In production one provider marked an address at the person's previous employer
+as verified. The mailbox still accepted mail, so deliverability alone would not have caught it.
+The company-domain guard did.
+
+**Trade-off:** one verifier call per candidate. The guards run first, so obviously wrong
+candidates (shortener, free-mail, role mailbox, wrong company) are rejected before any
+verification spend.
+
+## 3. Short domains need positive evidence
+
+A domain label under three characters says almost nothing on its own. Passing every short
+label would let a two-letter former-employer domain through for anyone. Rejecting every short
+label would drop real initials domains. The rule: a short label must be the company's
+initials (`wk` for "Whitfield & Kerr"). Longer labels may also be an in-order abbreviation of
+one company word.
+
+**Trade-off:** a real short domain that is not the initials (a brand nickname) is rejected and
+the contact falls through to the next provider or the unreachable tier. A false "unreachable"
+can be recovered; an email sent to a former employer cannot be unsent.
+
+## 4. An outage is not a miss
+
+If any provider or the verifier could not be asked, the run returns `error` and writes nothing.
+Treating an outage as "no address exists" would push reachable contacts into the unreachable
+tier every time a vendor had a bad hour.
+
+**Trade-off:** a contact can stay on an old address until the next run. That is the safer
+failure.
+
+## 5. Unreachable is a label you can undo
+
+Total failure moves a contact to tier D, but the previous tier is saved in `intended_tier` and
+never overwritten by a second demotion. A later verified address restores it. "Do not contact"
+always wins over unreachable, and two carve-outs keep an address rather than demote: an
+operator-vouched address on re-check, and a stored address that already sits on the person's
+own company domain. "We could not find a new address" is not evidence that the one we hold is
+wrong.
+
+**Trade-off:** a kept own-domain address may still bounce. A bounce moves the contact to
+unreachable through the same rule, so the error corrects itself on the first failed send.
+
+## 6. Meter on issue, keyed down to the day and stage
+
+The meter counts a call when it is issued, before the response, so a request that errors is
+still on the books. Rows are keyed by client, provider, operation, run, day and stage. A
+preview and a real send are different stages, so "what did delivery cost" stays answerable.
+
+**Trade-off:** more rows than a single running total. SQLite or Postgres handles that easily,
+and windowed reports become one `WHERE` clause.
