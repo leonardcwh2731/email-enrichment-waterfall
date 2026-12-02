@@ -10,6 +10,7 @@ from email_waterfall.waterfall import ContactStore
 
 STALE_CHECK = ("c08", "c09", "c16")
 OPERATOR_RECHECK = ("c12",)
+RECOVER = ("c17",)
 TRACE = ("c04", "c08", "c13")
 
 
@@ -27,7 +28,7 @@ def main() -> None:
     outcomes = {}
     with meter.stage_scope("enrichment"):
         for c in store.all():
-            if c.id in STALE_CHECK:
+            if c.id in STALE_CHECK or c.id in RECOVER:
                 continue
             outcomes[c.id] = wf.enrich(c.id, operator_requested=c.id in OPERATOR_RECHECK)
 
@@ -35,6 +36,9 @@ def main() -> None:
     with meter.stage_scope("stale_check"):
         for cid in STALE_CHECK:
             outcomes[cid] = wf.check_stale_and_fix(cid)
+    with meter.stage_scope("recovery"):
+        for cid in RECOVER:
+            outcomes[cid] = wf.recover(cid)
 
     print(f"{'id':<4} {'scenario':<56} {'tier':<5} {'result':<10} detail")
     print("-" * 110)
@@ -52,13 +56,20 @@ def main() -> None:
         for line in outcomes[cid].attempts:
             print(f"  - {line}")
 
+    print("\nRecover step (separate from the waterfall) for unreachable contacts:")
+    for cid in RECOVER:
+        o = outcomes[cid]
+        print(f"  {cid}: tier {o.tier_before} -> {o.tier_after}, {o.note}")
+        for line in o.attempts:
+            print(f"    - {line}")
+
     print("\nA client's email to c01 bounces:")
     changes = wf.record_bounce("c01")
     print(f"  tier A -> {changes.get('tier')}, saved tier {store.get('c01').intended_tier} "
           f"for recovery")
 
     print("\nCalls by stage and tool (issued / billed under each tool's billing model):")
-    for stage in ("enrichment", "stale_check"):
+    for stage in ("enrichment", "stale_check", "recovery"):
         for provider, v in sorted(meter.breakdown(stage_prefix=stage).items()):
             print(f"  {stage:<12} {provider:<16} issued={v['calls']:>2}  billed={v['billed']:>2}")
     print(f"  billed calls: day 2026-03-02 = {meter.billed_total(day='2026-03-02')}, "

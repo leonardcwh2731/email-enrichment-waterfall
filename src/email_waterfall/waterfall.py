@@ -11,6 +11,10 @@ Per contact:
      (keep a vouched address, or move to "unreachable"). A stored address on the contact's own
      company domain is verified first: "good" counts as verified, "bad" means unreachable, and
      only an inconclusive verdict keeps it as "verified (manual)".
+
+The waterfall never gives an unreachable contact its saved tier back, even when it finds a
+good address. That is the job of `recover`, a separate step run on purpose for contacts in
+the unreachable tier.
 """
 
 from __future__ import annotations
@@ -32,6 +36,7 @@ from email_waterfall.models import (
     NOT_FOUND,
     OUTCOME_ERROR,
     OUTCOME_NOT_FOUND,
+    OUTCOME_SKIPPED,
     OUTCOME_VERIFIED,
     REACHABLE_TIERS,
     UNREACHABLE,
@@ -157,6 +162,32 @@ class Waterfall:
         return self._fallback(contact, out, stale=stale, manual_rerun=manual_rerun,
                               verdicts=verdicts)
 
+    def recover(self, contact_id: str) -> Outcome:
+        """Re-check an unreachable contact; if a good address turns up, restore its saved tier.
+
+        This is the only place a saved tier comes back. Contacts outside the unreachable tier
+        are left alone with no calls. With no saved tier the address is still saved, and the
+        tier is left for the next tiering pass.
+        """
+        contact = self.store.get(contact_id)
+        if contact.tier != UNREACHABLE:
+            return Outcome(contact_id=contact_id, tier_before=contact.tier,
+                           tier_after=contact.tier, status=OUTCOME_SKIPPED,
+                           note="not unreachable, nothing to recover")
+        out = self.enrich(contact_id)
+        if out.status != OUTCOME_VERIFIED:
+            return out
+        changes = tiers.recovery_changes(contact, out.email)
+        if changes:
+            self.store.update(contact_id, changes)
+            out.attempts.append(f"recovered_saved_tier({contact.tier})")
+            out.note = "saved tier restored"
+        else:
+            out.attempts.append("no_saved_tier(left for tiering)")
+            out.note = "no saved tier; left for tiering"
+        out.tier_after = contact.tier
+        return out
+
     def record_bounce(self, contact_id: str) -> Dict[str, object]:
         """A client's email to this contact bounced: move it to the unreachable tier."""
         contact = self.store.get(contact_id)
@@ -175,8 +206,7 @@ class Waterfall:
             else:
                 return stored
         email_dom = domain_of(contact.work_email)
-        if (email_dom and email_dom != refused and not is_free_mail(email_dom)
-                and not is_shortener(email_dom)
+        if (email_dom and email_dom != refused and not is_shortener(email_dom)
                 and domain_belongs_to_company(email_dom, contact.company_name)):
             out.attempts.append(f"domain_from_work_email({email_dom})")
             return email_dom
@@ -185,7 +215,7 @@ class Waterfall:
             self._issue(name, "find_domain")
             self._bill(name, "find_domain", True)
             found = normalize_domain(self.domain_lookup.find_domain(contact.company_name))
-            if (found and found != refused and not is_shortener(found) and not is_free_mail(found)
+            if (found and found != refused and not is_shortener(found)
                     and domain_belongs_to_company(found, contact.company_name)):
                 out.attempts.append(f"domain_from_{name}({found})")
                 self.store.update(contact.id, {"company_domain": found})
@@ -248,8 +278,6 @@ class Waterfall:
     def _mark_verified(self, contact: Contact, email: str, source: str, out: Outcome) -> None:
         changes: Dict[str, object] = {"email_status": VERIFIED}
         changes.update(rotate_email(contact, email))
-        if contact.tier == UNREACHABLE and contact.intended_tier:
-            changes.update({"tier": contact.intended_tier, "intended_tier": ""})
         self.store.update(contact.id, changes)
         out.status, out.email, out.source = OUTCOME_VERIFIED, email, source
         out.tier_after = contact.tier

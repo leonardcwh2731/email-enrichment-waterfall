@@ -14,6 +14,7 @@ NOT_FOUND = "not_found"
 OUTCOME_VERIFIED = "verified"
 OUTCOME_NOT_FOUND = "not_found"
 OUTCOME_ERROR = "error"  # a provider or the verifier could not be asked; nothing written
+OUTCOME_SKIPPED = "skipped"  # recover was asked about a contact that is not unreachable
 
 # Tiers. A/B/C are reachable; D is "unreachable"; E is "do not contact".
 REACHABLE_TIERS = ("A", "B", "C")

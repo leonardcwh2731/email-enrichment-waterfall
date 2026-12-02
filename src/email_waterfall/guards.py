@@ -1,8 +1,9 @@
 """Guards applied to every candidate address, whatever provider found it.
 
 A provider's answer is only a candidate. Before it can be verified it must:
-  * not sit on a URL-shortener or free-mail domain,
-  * sit on a domain that belongs to the person's CURRENT company,
+  * not sit on a URL-shortener domain,
+  * sit on a domain that belongs to the person's CURRENT company (a personal webmail
+    address fails this test like any other unrelated domain; there is no separate check),
   * name the person (name token, initials or nickname), never a role mailbox.
 """
 
@@ -67,7 +68,11 @@ def is_shortener(domain: str) -> bool:
 
 
 def is_free_mail(domain: str) -> bool:
-    """True for personal webmail domains (they say nothing about the employer)."""
+    """True for personal webmail domains (they say nothing about the employer).
+
+    Used only for addresses already on the record (stale check, own-domain fallback),
+    never to reject a provider's candidate.
+    """
     return normalize_domain(domain) in FREE_MAIL_DOMAINS
 
 
@@ -163,8 +168,6 @@ def candidate_rejection(email: str, full_name: str, company: str, refused_domain
         return "no_domain"
     if is_shortener(dom):
         return "shortener_domain"
-    if is_free_mail(dom):
-        return "free_mail"
     if refused_domain and dom == normalize_domain(refused_domain):
         return "stale_domain_refused"
     if not domain_belongs_to_company(dom, company):

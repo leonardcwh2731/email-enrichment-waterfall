@@ -58,3 +58,9 @@ contacts kept as reachable whose stored address the verifier said bounces.
 
 The verifier occasionally returned an empty verdict that resolved on an immediate re-check,
 so an empty verdict is now retried once before it counts as an outage.
+
+## 2026-12-02: Demo matches production on recovery and free-mail
+The demo's waterfall no longer restores a saved tier when it finds a good address; a separate
+`recover` step does, as production's Recover button and tier D re-check do. The separate
+free-mail check on candidates was removed: a personal webmail address is rejected because it
+fails the current-company domain match, exactly as in production.

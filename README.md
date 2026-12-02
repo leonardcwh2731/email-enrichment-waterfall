@@ -18,13 +18,15 @@ honest label, not a guess.
   AnyAPI) is available as an optional adapter but is not in the production order: it rescued
   no contact the first two had missed.
 - **Checks every candidate** with shared guards (names the person, sits on the current
-  company's domain, no URL shorteners, no role mailboxes), then an independent
+  company's domain, no URL shorteners, no role mailboxes; a personal webmail address fails
+  the company-domain test like any other unrelated domain), then an independent
   deliverability verifier (BounceBan). The first deliverable address wins.
 - **Detects stale addresses** at an employer the person has left, and re-runs the waterfall
   refusing the old domain.
 - **Labels failures honestly:** unreachable contacts move to tier D with their previous tier
-  saved for recovery; a stored address the verifier says bounces does the same, even on the
-  person's own company domain; a bounced send does the same; an outage changes nothing.
+  saved, and only a separate recover step gives it back once a deliverable address turns up;
+  a stored address the verifier says bounces does the same, even on the person's own company
+  domain; a bounced send does the same; an outage changes nothing.
 - **Meters calls** per client, day and stage, and records a step-by-step attempt trace on
   each result. In production the Monid tools are counted when a run is billed and the
   Serper search when it is sent; the demo counts both issued and billed calls.
@@ -51,6 +53,8 @@ flowchart LR
     SB -->|"unsure"| K["Keep it"]
     SB -->|"no"| U["Mark<br/>unreachable"]
     SV -->|"no"| U
+    U -.->|"later"| RC["Recover<br/>step"]
+    RC -->|"good<br/>address"| RT["Saved tier<br/>restored"]
 ```
 
 1. **Address at an old job?** If the stored address sits on the domain of an employer the
@@ -69,9 +73,11 @@ flowchart LR
    error, never a demotion. Otherwise: a do-not-contact contact stays do-not-contact; an
    address the team vouched for is kept; an address already on the person's own company
    domain is checked by BounceBan (delivers = saved, fails = unreachable, unsure = kept);
-   everyone else is marked unreachable (tier D) with their previous tier saved, so the
-   recovery step (an operator's Recover button or the tier D re-check) can restore it once a
-   deliverable address turns up.
+   everyone else is marked unreachable (tier D) with their previous tier saved. The waterfall
+   never restores that tier itself, even if it finds a good address on a later run.
+6. **Recover step.** A separate step, run on purpose for tier D contacts (an operator's
+   Recover button or the tier D re-check), runs the waterfall again and, only if a deliverable
+   address is found, restores the saved tier. In the demo this is `Waterfall.recover`.
 
 More detail: [docs/architecture.md](docs/architecture.md).
 
@@ -133,35 +139,37 @@ Attempt trace for c13 (a provider is down):
   - hunter=outage(http_503)
   - outage_nothing_written
 
+Recover step (separate from the waterfall) for unreachable contacts:
+  c17: tier D -> C, saved tier restored
+    - reverse_contact=found(jeremy.hernandez@northwindmedia.example); bounceban=good
+    - recovered_saved_tier(C)
+
 A client's email to c01 bounces:
   tier A -> D, saved tier A for recovery
 
 Calls by stage and tool (issued / billed under each tool's billing model):
-  enrichment   bounceban        issued=11  billed=11
+  enrichment   bounceban        issued=10  billed=10
   enrichment   hunter           issued=11  billed= 5
-  enrichment   reverse_contact  issued=15  billed= 7
+  enrichment   reverse_contact  issued=14  billed= 6
   enrichment   serper           issued= 3  billed= 3
   stale_check  bounceban        issued= 1  billed= 1
   stale_check  hunter           issued= 2  billed= 1
   stale_check  reverse_contact  issued= 2  billed= 2
   stale_check  serper           issued= 2  billed= 2
-  billed calls: day 2026-03-02 = 26, day 2026-03-03 = 6
+  recovery     bounceban        issued= 1  billed= 1
+  recovery     reverse_contact  issued= 1  billed= 1
+  billed calls: day 2026-03-02 = 24, day 2026-03-03 = 8
 
-Demo output: 11 verified, 3 moved to unreachable, 11 meter rows for 18 contacts.
+Demo output: 11 verified, 3 moved to unreachable, 13 meter rows for 18 contacts.
 ```
 
 ### Where the demo simplifies production
 
-- **Free-mail:** the demo rejects free-mail candidates by name. Production asks Reverse Contact
-  for professional addresses only and rejects any address whose domain is not the current
-  company's, which free-mail always fails.
 - **Domain choice:** the demo applies the two-letter initials rule when choosing the company
   domain as well. Production applies it only to addresses a provider found.
 - **Stale check:** the demo uses a fixture list of corporate groups. Production also looks up
   who owns the address's domain and asks an LLM judge, with that evidence, whether the two
   companies are one group.
-- **Recovery:** the demo restores a saved tier inside the waterfall when a good address is
-  found. Production restores it in a separate recovery step.
 - **Metering:** see "Meters calls" above.
 
 Regenerate the fixtures with `python scripts/make_sample_data.py` and run the tests with

@@ -20,8 +20,9 @@ as verified. An old employer's mailbox can still accept mail, so deliverability 
 trusted to catch it. The company-domain guard does.
 
 **Trade-off:** one verifier call per candidate. The guards run first, so obviously wrong
-candidates (shortener, free-mail, role mailbox, wrong company) are rejected before any
-verification spend.
+candidates (shortener, role mailbox, wrong company) are rejected before any verification
+spend. A personal webmail address is caught by the wrong-company test; there is no separate
+free-mail rule to keep in step with it.
 
 ## 3. Short domains need positive evidence
 
@@ -47,8 +48,10 @@ failure.
 ## 5. Unreachable is a label you can undo
 
 Total failure moves a contact to tier D, but the previous tier is saved in `intended_tier` and
-never overwritten by a second demotion, so a recovery step can restore it once a verified
-address turns up. "Do not contact"
+never overwritten by a second demotion. The waterfall itself never restores it: a separate
+recover step, run on purpose for tier D contacts, does that once a verified address turns up.
+Keeping the two apart means a routine run cannot quietly move a contact back into the
+selection pool; putting someone back is always a deliberate action. "Do not contact"
 always wins over unreachable. An operator-vouched address is kept on re-check. A stored
 address on the person's own company domain is no longer kept on faith: "we could not find a
 new address" is not evidence the one we hold is wrong, but it is not evidence it works either,

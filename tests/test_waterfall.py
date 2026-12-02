@@ -153,11 +153,46 @@ def test_new_address_rotates_older_ones_without_duplicates(make_wf, contact):
     assert c.alternate_emails == ["dana@northwindmedia.example"]
 
 
-def test_recovery_restores_saved_tier(make_wf, contact):
+def test_waterfall_alone_never_restores_a_saved_tier(make_wf, contact):
     contact.tier, contact.intended_tier = "D", "B"
     wf, store, _ = make_wf(contact, {"reverse_contact": {"email": GOOD}}, {GOOD: "good"})
-    wf.enrich("x1")
-    assert store.get("x1").tier == "B" and store.get("x1").intended_tier == ""
+    out = wf.enrich("x1")
+    c = store.get("x1")
+    assert out.status == "verified" and c.work_email == GOOD
+    assert (c.tier, c.intended_tier, out.tier_after) == ("D", "B", "D")
+
+
+def test_recover_restores_saved_tier_when_a_good_address_is_found(make_wf, contact):
+    contact.tier, contact.intended_tier = "D", "B"
+    wf, store, _ = make_wf(contact, {"reverse_contact": {"email": GOOD}}, {GOOD: "good"})
+    out = wf.recover("x1")
+    c = store.get("x1")
+    assert (out.status, out.tier_before, out.tier_after) == ("verified", "D", "B")
+    assert (c.tier, c.intended_tier, c.work_email) == ("B", "", GOOD)
+    assert "recovered_saved_tier(B)" in out.attempts
+
+
+def test_recover_with_nothing_found_keeps_contact_unreachable(make_wf, contact):
+    contact.tier, contact.intended_tier = "D", "B"
+    wf, store, _ = make_wf(contact)
+    out = wf.recover("x1")
+    assert out.status == "not_found"
+    assert (store.get("x1").tier, store.get("x1").intended_tier) == ("D", "B")
+
+
+def test_recover_without_saved_tier_saves_address_but_leaves_tier(make_wf, contact):
+    contact.tier = "D"
+    wf, store, _ = make_wf(contact, {"reverse_contact": {"email": GOOD}}, {GOOD: "good"})
+    out = wf.recover("x1")
+    assert out.status == "verified" and store.get("x1").tier == "D"
+    assert "no_saved_tier(left for tiering)" in out.attempts
+
+
+def test_recover_skips_a_reachable_contact_with_no_calls(make_wf, contact):
+    wf, store, meter = make_wf(contact, {"reverse_contact": {"email": GOOD}}, {GOOD: "good"})
+    out = wf.recover("x1")
+    assert out.status == "skipped" and store.get("x1").tier == "A"
+    assert meter.rows() == []
 
 
 def test_serper_bootstrap_used_only_when_no_domain_fits(make_wf):

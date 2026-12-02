@@ -59,7 +59,7 @@ def test_normalize_domain_strips_url_parts():
 
 @pytest.mark.parametrize("email,why", [
     ("dana@bit.ly", "shortener_domain"),
-    ("dana@gmail.com", "free_mail"),
+    ("dana@gmail.com", "not_current_company"),
     ("dana@bluepeak.example", "not_current_company"),
     ("info@acmestudio.example", "does_not_name_person"),
 ])
@@ -71,3 +71,9 @@ def test_refused_stale_domain_is_rejected_first():
     why = candidate_rejection("dana@wk.example", "Dana Okafor", "Whitfield Kerr",
                               refused_domain="wk.example")
     assert why == "stale_domain_refused"
+
+
+def test_free_mail_fails_the_company_match_not_a_separate_check():
+    assert not domain_belongs_to_company("gmail.com", "Acme Studio")
+    assert candidate_rejection("dana@gmail.com", "Dana Okafor", "Acme Studio") == \
+        "not_current_company"
