@@ -14,14 +14,14 @@ flowchart TD
     F1 & F2 -->|"found one"| G{"Passes the<br/>checks?"}
     G -->|"no"| NEXT["Try next<br/>provider"]
     G -->|"yes"| BV{"Delivers?<br/>(BounceBan)"}
-    BV -->|"yes"| W["Save it and<br/>restore any<br/>saved tier"]
+    BV -->|"yes"| W["Save the<br/>address"]
     BV -->|"no"| NEXT
     F2 -->|"nothing<br/>found"| R{"Any tool<br/>down?"}
     R -->|"yes"| E["Change<br/>nothing"]
     R -->|"no"| FB["Choose the<br/>fallback"]
     FB -->|"do not<br/>contact"| E1["Stays do<br/>not contact"]
     FB -->|"vouched"| E2["Keep stored<br/>address"]
-    FB -->|"own domain"| SB{"Delivers?<br/>(BounceBan)"}
+    FB -->|"own domain"| SB{"Old address<br/>delivers?<br/>(BounceBan)"}
     SB -->|"yes"| W
     SB -->|"unsure"| E2
     SB -->|"no"| E4
@@ -37,7 +37,8 @@ flowchart TD
 ## Data flow
 
 1. **Address at an old job?** If the stored address's domain belongs to a job that has ended
-   (and a check on corporate groups does not say it is the same company), this run refuses
+   (and a check of who owns the domain, plus a judge on corporate groups, does not say it is
+   the same company), this run refuses
    that domain, even if a provider returns it and the checker says it delivers.
    **Vouched for, no re-check needed?** An address the team vouched for by hand is kept with
    no lookups, unless the team asks for a re-check and the address no longer fits the
@@ -54,12 +55,12 @@ flowchart TD
    gets name, domain and LinkedIn handle. "Not found" is a miss; a rate limit, a server error
    or no answer counts as the tool being down.
 4. **Passes the checks?** Every candidate is checked before any money is spent on checking it
-   delivers: no link shorteners, no free-mail, on the current company's domain, and it names
-   the person. A provider saying "verified" is noted and ignored.
+   delivers: no link shorteners, on the current company's domain (a two-letter label must be
+   the company's initials), and it names the person, never a role mailbox. A provider saying "verified" is noted and ignored.
 5. **Delivers? (BounceBan)** BounceBan was chosen because it can tell real addresses apart on
    catch-all domains instead of accepting every address on them. Only a clear "good" wins and
-   is saved; an older address moves down the list, and a contact marked unreachable gets its
-   saved tier back. An answer it cannot read is retried once, then counts as the tool being
+   is saved and an older address moves down the list. Getting a saved tier back is a separate
+   recovery step in production (the demo does it here). An answer it cannot read is retried once, then counts as the tool being
    down. "Bad" and "risky" move on to the next provider.
 6. **Any tool down?** A tool being down means "we could not ask", not "nothing exists", so
    nothing is changed. **Choose the fallback.** Otherwise, in order: a do-not-contact contact
@@ -67,9 +68,10 @@ flowchart TD
    person's own company domain is sent to BounceBan (delivers = saved, fails = unreachable,
    unsure = kept); everyone else is marked unreachable with the previous tier saved. A
    client's email that bounces also marks the contact unreachable.
-7. **Count every call.** Every request is counted when it is sent. A billed call is counted by
-   billing model: free-on-a-miss tools only when they find something, paid-per-call tools
-   always. Prices are applied outside this repo; none are stored. Counts are kept per client,
+7. **Count every call.** Production counts each Monid run when it is billed (free-on-a-miss
+   tools only when they find something, paid-per-call tools always) and the Serper search
+   when it is sent. The demo records both: every request when it is sent, and the billed
+   count by billing model. Prices are applied outside this repo; none are stored. Counts are kept per client,
    provider, task, run, day and stage.
 
 ## Modules

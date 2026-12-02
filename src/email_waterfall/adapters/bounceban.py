@@ -25,8 +25,8 @@ class BounceBanVerifier:
     def verify(self, email: str) -> VerifyResult:
         """An unrecognised verdict is retried once, then treated as an outage.
 
-        Measured in production: about 1 in 20 checks came back with an empty status and
-        returned a real verdict on an immediate re-check.
+        Seen in production: a few checks came back with an empty status and returned a real
+        verdict on an immediate re-check.
         """
         email = (email or "").strip().lower()
         first = self._once(email)

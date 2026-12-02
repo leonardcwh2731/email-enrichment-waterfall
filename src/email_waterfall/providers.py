@@ -30,7 +30,7 @@ BILLING: Dict[str, str] = {
     "bounceban": PER_CALL,
 }
 
-# The production waterfall. Prospeo via AnyAPI was dropped: on 60 live contacts it rescued no
+# The production waterfall. Prospeo via AnyAPI was dropped: in a live test it rescued no
 # address the two free-on-a-miss finders had missed, while being the only per-call finder. Its
 # adapter is kept as an OPTIONAL finder; if you pass it in, `order_finders` still puts it last.
 PRODUCTION_ORDER = ("reverse_contact", "hunter")

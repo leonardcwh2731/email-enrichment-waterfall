@@ -17,10 +17,10 @@ They are now kept and marked as vouched rather than provider-verified.
 ## 2026-10-12: Stored company domains must match the current company
 A contact's stored company domain was sometimes left over from a previous job, so a
 name-plus-domain lookup found and verified an address at the old employer. The stored domain
-is now dropped when it does not belong to the current company name, and a candidate's domain
-is checked the same way.
+is now dropped when it does not belong to the current company name, and a better one is derived
+from the work email or a company-name search.
 
-## 2026-10-16: An operator-vouched address is re-checked only on request
+## 2026-10-17: An operator-vouched address is re-checked only on request
 An operator-confirmed address used to be skipped forever. If the operator asks for a re-check
 and the address no longer fits the current company, the waterfall now runs. If nothing new is
 found, the vouched address stays.
@@ -41,14 +41,14 @@ When a client's outreach bounces, the contact moves to the unreachable tier with
 tier saved, so it drops out of the selection pool until a new address is found.
 
 ## 2026-12-02: Provider swap, independent verifier
-The waterfall moved to Reverse Contact, then Hunter, then Prospeo via AnyAPI, ordered by what
-a miss costs. Every candidate is now checked by one independent deliverability verifier,
+The waterfall moved to Reverse Contact, then Hunter, both reached through the Monid gateway and
+ordered by what a miss costs. Every candidate is now checked by one independent deliverability verifier,
 BounceBan, after a provider was seen marking a former employer's address as verified. A
 provider or verifier outage now writes nothing instead of demoting the contact.
 
 ## 2026-12-02: Per-call finder dropped; own-domain addresses verified, not assumed
-The per-call finder (Prospeo via AnyAPI) was removed from the production order after a
-live test: it rescued no contact the two free-on-a-miss finders had missed, while being the
+A per-call third finder (Prospeo via AnyAPI) was tested live and left out of the production
+order: it rescued no contact the two free-on-a-miss finders had missed, while being the
 only finder charged on every request. Its adapter stays as an option.
 
 The 2026-08-26 rule that kept an own-domain address without checking it was replaced. That

@@ -2,9 +2,10 @@
 
 ## 1. Order providers by what a miss costs, not by hit rate
 
-Providers bill differently. Some charge only when they return an address; one charges every
+Providers bill differently. Some charge only when they return an address; others charge every
 request. Asking the free-on-miss providers first means a contact they can answer never reaches
-the per-call provider, and a contact they cannot answer costs nothing extra. The order is
+a per-call provider, and a contact they cannot answer costs nothing extra. Production now runs
+only the two free-on-miss finders (see decision 8). The order is
 computed from each provider's declared billing model, so adding a provider means declaring how
 it bills, not hand-editing a list.
 
@@ -15,8 +16,8 @@ adds latency per contact. For a nightly batch, latency is cheaper than spend.
 
 Every candidate goes through the same guards and then one independent verifier, whatever its
 source claims. In production one provider marked an address at the person's previous employer
-as verified. The mailbox still accepted mail, so deliverability alone would not have caught it.
-The company-domain guard did.
+as verified. An old employer's mailbox can still accept mail, so deliverability alone cannot be
+trusted to catch it. The company-domain guard does.
 
 **Trade-off:** one verifier call per candidate. The guards run first, so obviously wrong
 candidates (shortener, free-mail, role mailbox, wrong company) are rejected before any
@@ -46,7 +47,8 @@ failure.
 ## 5. Unreachable is a label you can undo
 
 Total failure moves a contact to tier D, but the previous tier is saved in `intended_tier` and
-never overwritten by a second demotion. A later verified address restores it. "Do not contact"
+never overwritten by a second demotion, so a recovery step can restore it once a verified
+address turns up. "Do not contact"
 always wins over unreachable. An operator-vouched address is kept on re-check. A stored
 address on the person's own company domain is no longer kept on faith: "we could not find a
 new address" is not evidence the one we hold is wrong, but it is not evidence it works either,
@@ -59,8 +61,10 @@ That is cheaper than discovering the bounce on a client's real send, which is ho
 
 ## 6. Meter on issue, keyed down to the day and stage
 
-The meter counts a call when it is issued, before the response, so a request that errors is
-still on the books. It separately counts the calls each tool's billing model would charge. Rows are keyed by client, provider, operation, run, day and stage. A
+The demo meter counts a call when it is issued, before the response, so a request that errors
+is still on the books, and separately counts the calls each tool's billing model would charge.
+Production follows the issue rule for most tools, but counts the Monid finders and verifier
+only when a run is billed, because the finders charge nothing on a miss. Rows are keyed by client, provider, operation, run, day and stage. A
 preview and a real send are different stages, so "what did delivery cost" stays answerable.
 
 **Trade-off:** more rows than a single running total. SQLite or Postgres handles that easily,

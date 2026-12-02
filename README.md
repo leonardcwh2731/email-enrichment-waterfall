@@ -17,16 +17,17 @@ honest label, not a guess.
   find an address, all through one Monid gateway key. A third, per-call finder (Prospeo via
   AnyAPI) is available as an optional adapter but is not in the production order: it rescued
   no contact the first two had missed.
-- **Checks every candidate** with shared guards (names the person, belongs to the current
-  company, no free-mail, no URL shorteners, no role mailboxes), then an independent
+- **Checks every candidate** with shared guards (names the person, sits on the current
+  company's domain, no URL shorteners, no role mailboxes), then an independent
   deliverability verifier (BounceBan). The first deliverable address wins.
 - **Detects stale addresses** at an employer the person has left, and re-runs the waterfall
   refusing the old domain.
 - **Labels failures honestly:** unreachable contacts move to tier D with their previous tier
   saved for recovery; a stored address the verifier says bounces does the same, even on the
   person's own company domain; a bounced send does the same; an outage changes nothing.
-- **Meters every call** per client, day and stage, counted when issued, and records a
-  step-by-step attempt trace on each result.
+- **Meters calls** per client, day and stage, and records a step-by-step attempt trace on
+  each result. In production the Monid tools are counted when a run is billed and the
+  Serper search when it is sent; the demo counts both issued and billed calls.
 
 ## How it works
 
@@ -45,7 +46,7 @@ flowchart LR
     P2 -->|"nothing<br/>found"| F{"Any tool<br/>down?"}
     F -->|"yes"| E["Change<br/>nothing"]
     F -->|"no"| SV{"Old address<br/>on own<br/>domain?"}
-    SV -->|"yes"| SB{"Delivers?<br/>(BounceBan)"}
+    SV -->|"yes"| SB{"Old address<br/>delivers?<br/>(BounceBan)"}
     SB -->|"yes"| OK
     SB -->|"unsure"| K["Keep it"]
     SB -->|"no"| U["Mark<br/>unreachable"]
@@ -55,28 +56,30 @@ flowchart LR
 1. **Address at an old job?** If the stored address sits on the domain of an employer the
    person has left, refuse that domain for this run, even if it still delivers.
 2. **Find company domain.** Use the stored company domain if it matches the company name,
-   else the domain of the work email, else a Serper (Google) search on the company name. A
-   two-letter domain counts only if it is the company's initials.
+   else the domain of the work email, else a Serper (Google) search on the company name.
 3. **Ask the providers.** Reverse Contact, then Hunter. Both charge only when they find an
    address, so the order is set by billing model. All tools are reached through the Monid
    gateway with one key. Each one finds an address, finds nothing, or is down.
 4. **Passes the checks? Delivers?** A provider saying "verified" is noted and ignored. The
-   address must pass the shared checks, then BounceBan must say it delivers. BounceBan was
+   address must pass the shared checks (a found address on a two-letter domain counts only
+   if the label is the company's initials), then BounceBan must say it delivers. BounceBan was
    chosen because it can tell real addresses apart on catch-all domains. An empty answer is
    retried once before it counts as the tool being down. If not, try the next provider.
 5. **Any tool down?** If a tool could not be reached, nothing is changed and the result is an
    error, never a demotion. Otherwise: a do-not-contact contact stays do-not-contact; an
    address the team vouched for is kept; an address already on the person's own company
    domain is checked by BounceBan (delivers = saved, fails = unreachable, unsure = kept);
-   everyone else is marked unreachable (tier D) with their previous tier saved, so a later
-   good address restores it.
+   everyone else is marked unreachable (tier D) with their previous tier saved, so the
+   recovery step (an operator's Recover button or the tier D re-check) can restore it once a
+   deliverable address turns up.
 
 More detail: [docs/architecture.md](docs/architecture.md).
 
 ## Results in production
 
-This runs for every contact during onboarding, nightly for contacts whose job changed, before
-each digest send, and from an "Enrich email" button inside the CRM. In practice the first
+This runs for every contact during onboarding, during the LinkedIn signal refresh for
+contacts whose job changed or whose stored address belongs to a former employer, before each
+digest send, and from an "Enrich email" button in the dashboard and inside the CRM. In practice the first
 provider answers most contacts; the per-call finder was dropped after it rescued none of the
 contacts the free-on-a-miss providers had missed. The stale-address check and the company-domain guard exist because both failures were
 seen in production: a provider-verified address at a former employer, and a stored company
@@ -147,13 +150,27 @@ Calls by stage and tool (issued / billed under each tool's billing model):
 Demo output: 11 verified, 3 moved to unreachable, 11 meter rows for 18 contacts.
 ```
 
+### Where the demo simplifies production
+
+- **Free-mail:** the demo rejects free-mail candidates by name. Production asks Reverse Contact
+  for professional addresses only and rejects any address whose domain is not the current
+  company's, which free-mail always fails.
+- **Domain choice:** the demo applies the two-letter initials rule when choosing the company
+  domain as well. Production applies it only to addresses a provider found.
+- **Stale check:** the demo uses a fixture list of corporate groups. Production also looks up
+  who owns the address's domain and asks an LLM judge, with that evidence, whether the two
+  companies are one group.
+- **Recovery:** the demo restores a saved tier inside the waterfall when a good address is
+  found. Production restores it in a separate recovery step.
+- **Metering:** see "Meters calls" above.
+
 Regenerate the fixtures with `python scripts/make_sample_data.py` and run the tests with
 `pytest -q`.
 
 ## Design decisions
 
-- **Order by what a miss costs, not by hit rate.** Free-on-miss tools go first, so a contact
-  they can answer never reaches the per-call one. Adds some latency per contact.
+- **Order by what a miss costs, not by hit rate.** Free-on-miss tools go first; a per-call
+  finder, if switched on, always sorts last. Adds some latency per contact.
   ([decision 1](docs/decisions.md#1-order-providers-by-what-a-miss-costs-not-by-hit-rate))
 - **Never trust a provider's "verified"; short domains need evidence.** One verifier call per
   candidate, and a real short domain that is not the company's initials is rejected. A wrong
