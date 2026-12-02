@@ -30,17 +30,17 @@ honest label, not a guess.
 ```mermaid
 flowchart LR
     C[Contact] --> M{Stale address?}
-    M -->|yes: refuse old domain| D
-    M -->|no| D[Domain of CURRENT company<br/>stored, work email, or Serper search]
+    M -->|"yes: refuse old<br/>domain"| D
+    M -->|no| D["Domain of CURRENT<br/>company<br/>stored, work email,<br/>or Serper search"]
     D --> P1[Reverse Contact<br/>free on miss] --> P2[Hunter<br/>free on miss] --> P3[Prospeo via AnyAPI<br/>billed per call]
     P1 & P2 & P3 -->|candidate| G{Guards}
     G -->|pass| V{BounceBan<br/>billed per call}
     V -->|good| OK[Write address,<br/>rotate older ones]
     V -->|bad / risky| NEXT[next provider]
     P3 -->|nothing verified| F{Fallback}
-    F --> E[outage: write nothing]
-    F --> K[vouched / own-domain: keep]
-    F --> U[tier D, previous tier saved]
+    F --> E["outage: write<br/>nothing"]
+    F --> K["vouched /<br/>own-domain: keep"]
+    F --> U["tier D, previous<br/>tier saved"]
 ```
 
 1. **Mode.** If the stored address sits on the domain of an ended job, run in stale mode and

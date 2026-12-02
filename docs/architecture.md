@@ -3,32 +3,32 @@
 ```mermaid
 flowchart TD
     A[Contact record] --> M{Mode}
-    M -->|stored address at an ENDED employer| S[Stale mode: refuse the old domain]
-    M -->|operator-vouched address| V{Operator asked to re-check<br/>and address no longer fits?}
-    V -->|no| K0[Keep vouched address, no calls]
+    M -->|"stored address at an<br/>ENDED employer"| S["Stale mode: refuse<br/>the old domain"]
+    M -->|"operator-vouched<br/>address"| V{"Operator asked to<br/>re-check<br/>and address no<br/>longer fits?"}
+    V -->|no| K0["Keep vouched<br/>address, no calls"]
     V -->|yes| D
-    M -->|normal| D[Domain of the CURRENT company:<br/>stored domain, then work-email domain,<br/>then Serper search on the company name]
+    M -->|normal| D["Domain of the<br/>CURRENT company:<br/>stored domain, then<br/>work-email domain,<br/>then Serper search<br/>on the company name"]
     S --> D
-    D --> F1[Reverse Contact via Monid<br/>free on a miss]
+    D --> F1["Reverse Contact via<br/>Monid<br/>free on a miss"]
     F1 -->|candidate| G
     F1 -->|miss / outage| F2[Hunter via Monid<br/>free on a miss]
     F2 -->|candidate| G
-    F2 -->|miss / outage| F3[Prospeo via AnyAPI, through Monid<br/>billed every call]
+    F2 -->|miss / outage| F3["Prospeo via AnyAPI,<br/>through Monid<br/>billed every call"]
     F3 -->|candidate| G
-    G{Guards: no shortener, no free-mail,<br/>current company domain, names the person}
+    G{"Guards: no<br/>shortener, no<br/>free-mail,<br/>current company<br/>domain, names the<br/>person"}
     G -->|rejected| NEXT[Next provider]
-    G -->|passes| BV{BounceBan via AnyAPI, through Monid<br/>billed every call}
-    BV -->|good| W[Write address, rotate older ones,<br/>restore saved tier if unreachable]
+    G -->|passes| BV{"BounceBan via<br/>AnyAPI, through<br/>Monid<br/>billed every call"}
+    BV -->|good| W["Write address,<br/>rotate older ones,<br/>restore saved tier<br/>if unreachable"]
     BV -->|bad / risky| NEXT
     F3 -->|nothing verified| R{Any outage?}
-    R -->|yes| E[Status error, write nothing]
+    R -->|yes| E["Status error, write<br/>nothing"]
     R -->|no| FB{Fallback}
     FB -->|do not contact| E1[Tier E kept]
     FB -->|operator re-check| E2[Vouched address kept]
-    FB -->|stored address on own company domain| E3[Kept as verified manual]
+    FB -->|"stored address on<br/>own company domain"| E3["Kept as verified<br/>manual"]
     FB -->|otherwise| E4[Unreachable tier D,<br/>previous tier saved]
-    BOUNCE[Client's email bounced] --> E4
-    METER[(Call meter: issued + billed<br/>client, provider, operation, run, day, stage)]
+    BOUNCE["Client's email<br/>bounced"] --> E4
+    METER[("Call meter: issued +<br/>billed<br/>client, provider,<br/>operation, run, day,<br/>stage")]
     F1 -.-> METER
     F2 -.-> METER
     F3 -.-> METER
